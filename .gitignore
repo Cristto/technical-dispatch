@@ -1,0 +1,45 @@
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Go binaries and build artifacts
+/bin/
+/build/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+coverage.html
+coverage/
+
+# Go workspace
+go.work
+go.work.sum
+
+# Temporary files
+*.tmp
+*.log
+*.pid
+tmp/
+temp/
+
+# IDEs and editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Operating system
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local data
+/data/
+/volumes/
