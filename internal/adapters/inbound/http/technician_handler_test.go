@@ -135,3 +135,54 @@ func TestUpdateTechnicianLocationHandler(t *testing.T) {
 		})
 	}
 }
+
+type availabilityHandlerRepositoryStub struct {
+	updated       domain.Technician
+	acceptingJobs bool
+	err           error
+}
+
+func (s *availabilityHandlerRepositoryStub) UpdateAvailability(_ context.Context, _ string, acceptingJobs bool) (domain.Technician, error) {
+	s.acceptingJobs = acceptingJobs
+	s.updated.AcceptingJobs = acceptingJobs
+	return s.updated, s.err
+}
+
+func TestUpdateTechnicianAvailabilityHandler(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		id         string
+		err        error
+		wantStatus int
+	}{
+		{name: "stop accepting jobs while busy", body: `{"accepting_jobs":false}`, id: "tech-1", wantStatus: http.StatusOK},
+		{name: "resume accepting jobs", body: `{"accepting_jobs":true}`, id: "tech-1", wantStatus: http.StatusOK},
+		{name: "missing preference", body: `{}`, id: "tech-1", wantStatus: http.StatusBadRequest},
+		{name: "invalid technician ID", body: `{"accepting_jobs":false}`, id: "bad-id", err: domain.ErrInvalidTechnicianID, wantStatus: http.StatusBadRequest},
+		{name: "technician not found", body: `{"accepting_jobs":false}`, id: "missing", err: domain.ErrTechnicianNotFound, wantStatus: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := &availabilityHandlerRepositoryStub{updated: domain.Technician{ID: tt.id, Status: "BUSY"}, err: tt.err}
+			handler := NewUpdateTechnicianAvailabilityHandler(technician.NewUpdateAvailability(repository))
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPut, "/technicians/"+tt.id+"/availability", strings.NewReader(tt.body))
+			request.SetPathValue("id", tt.id)
+
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", recorder.Code, tt.wantStatus, recorder.Body.String())
+			}
+			if tt.wantStatus == http.StatusOK {
+				var got registerTechnicianResponse
+				if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+					t.Fatalf("decode response: %v", err)
+				}
+				if got.Status != "BUSY" || got.AcceptingJobs != repository.acceptingJobs {
+					t.Errorf("availability response = (%q, %t), want (BUSY, %t)", got.Status, got.AcceptingJobs, repository.acceptingJobs)
+				}
+			}
+		})
+	}
+}
