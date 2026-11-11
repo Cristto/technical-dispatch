@@ -124,6 +124,56 @@ func (h *UpdateTechnicianLocationHandler) ServeHTTP(w http.ResponseWriter, r *ht
 	writeTechnicianResponse(w, http.StatusOK, updated)
 }
 
+type UpdateTechnicianAvailabilityHandler struct {
+	update inbound.UpdateTechnicianAvailability
+}
+
+func NewUpdateTechnicianAvailabilityHandler(update inbound.UpdateTechnicianAvailability) *UpdateTechnicianAvailabilityHandler {
+	return &UpdateTechnicianAvailabilityHandler{update: update}
+}
+
+type updateTechnicianAvailabilityRequest struct {
+	AcceptingJobs *bool `json:"accepting_jobs"`
+}
+
+func (h *UpdateTechnicianAvailabilityHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		w.Header().Set("Allow", http.MethodPut)
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "technician ID is required")
+		return
+	}
+
+	var req updateTechnicianAvailabilityRequest
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "request body must contain one JSON object")
+		return
+	}
+	if req.AcceptingJobs == nil {
+		writeError(w, http.StatusBadRequest, "accepting_jobs is required")
+		return
+	}
+
+	updated, err := h.update.Execute(r.Context(), id, inbound.UpdateTechnicianAvailabilityInput{
+		AcceptingJobs: *req.AcceptingJobs,
+	})
+	if err != nil {
+		writeTechnicianError(w, err, "could not update technician availability")
+		return
+	}
+	writeTechnicianResponse(w, http.StatusOK, updated)
+}
+
 func writeTechnicianResponse(w http.ResponseWriter, status int, technician domain.Technician) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

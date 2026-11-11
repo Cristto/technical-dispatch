@@ -69,11 +69,14 @@ func run() error {
 	technicianRepository := postgresadapter.NewTechnicianRepository(queries)
 	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository)
 	updateTechnicianLocation := apptechnician.NewUpdateLocation(technicianRepository)
+	updateTechnicianAvailability := apptechnician.NewUpdateAvailability(technicianRepository)
 	registerHandler := httpadapter.NewRegisterTechnicianHandler(registerTechnician)
 	updateLocationHandler := httpadapter.NewUpdateTechnicianLocationHandler(updateTechnicianLocation)
+	updateAvailabilityHandler := httpadapter.NewUpdateTechnicianAvailabilityHandler(updateTechnicianAvailability)
 	mux := http.NewServeMux()
 	mux.Handle("POST /technicians", registerHandler)
 	mux.Handle("PUT /technicians/{id}/location", updateLocationHandler)
+	mux.Handle("PUT /technicians/{id}/availability", updateAvailabilityHandler)
 
 	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	serverErrors := make(chan error, 1)

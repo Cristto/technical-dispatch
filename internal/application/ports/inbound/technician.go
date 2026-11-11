@@ -24,3 +24,11 @@ type UpdateTechnicianLocationInput struct {
 type UpdateTechnicianLocation interface {
 	Execute(ctx context.Context, id string, input UpdateTechnicianLocationInput) (technician.Technician, error)
 }
+
+type UpdateTechnicianAvailabilityInput struct {
+	AcceptingJobs bool
+}
+
+type UpdateTechnicianAvailability interface {
+	Execute(ctx context.Context, id string, input UpdateTechnicianAvailabilityInput) (technician.Technician, error)
+}

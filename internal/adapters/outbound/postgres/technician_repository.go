@@ -52,6 +52,25 @@ func (r *TechnicianRepository) UpdateLocation(ctx context.Context, id string, la
 	return technicianFromRecord(record), nil
 }
 
+func (r *TechnicianRepository) UpdateAvailability(ctx context.Context, id string, acceptingJobs bool) (technician.Technician, error) {
+	var technicianID pgtype.UUID
+	if err := technicianID.Scan(id); err != nil {
+		return technician.Technician{}, fmt.Errorf("%w: %v", technician.ErrInvalidTechnicianID, err)
+	}
+
+	record, err := r.queries.UpdateTechnicianAvailability(ctx, db.UpdateTechnicianAvailabilityParams{
+		AcceptingJobs: acceptingJobs,
+		ID:            technicianID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return technician.Technician{}, technician.ErrTechnicianNotFound
+		}
+		return technician.Technician{}, err
+	}
+	return technicianFromRecord(record), nil
+}
+
 func technicianFromRecord(record db.Technician) technician.Technician {
 	return technician.Technician{
 		ID:            record.ID.String(),

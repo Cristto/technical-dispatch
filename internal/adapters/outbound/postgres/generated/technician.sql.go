@@ -39,6 +39,40 @@ func (q *Queries) RegisterTechnician(ctx context.Context, arg RegisterTechnician
 	return i, err
 }
 
+const updateTechnicianAvailability = `-- name: UpdateTechnicianAvailability :one
+UPDATE technicians
+SET accepting_jobs = $1,
+    status = CASE
+        WHEN status = 'BUSY' THEN status
+        WHEN $1 THEN 'AVAILABLE'
+        ELSE 'UNAVAILABLE'
+    END,
+    updated_at = NOW()
+WHERE id = $2
+RETURNING id, name, latitude, longitude, status, accepting_jobs, created_at, updated_at
+`
+
+type UpdateTechnicianAvailabilityParams struct {
+	AcceptingJobs bool
+	ID            pgtype.UUID
+}
+
+func (q *Queries) UpdateTechnicianAvailability(ctx context.Context, arg UpdateTechnicianAvailabilityParams) (Technician, error) {
+	row := q.db.QueryRow(ctx, updateTechnicianAvailability, arg.AcceptingJobs, arg.ID)
+	var i Technician
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Latitude,
+		&i.Longitude,
+		&i.Status,
+		&i.AcceptingJobs,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateTechnicianLocation = `-- name: UpdateTechnicianLocation :one
 UPDATE technicians
 SET latitude = $1,

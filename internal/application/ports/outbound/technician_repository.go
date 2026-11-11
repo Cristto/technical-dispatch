@@ -13,3 +13,7 @@ type TechnicianRepository interface {
 type TechnicianLocationRepository interface {
 	UpdateLocation(ctx context.Context, id string, latitude, longitude float64) (technician.Technician, error)
 }
+
+type TechnicianAvailabilityRepository interface {
+	UpdateAvailability(ctx context.Context, id string, acceptingJobs bool) (technician.Technician, error)
+}
