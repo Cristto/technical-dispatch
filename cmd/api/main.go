@@ -3,13 +3,19 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
 
+	httpadapter "github.com/Cristto/technical-dispatch/internal/adapters/inbound/http"
+	postgresadapter "github.com/Cristto/technical-dispatch/internal/adapters/outbound/postgres"
+	sqlcdb "github.com/Cristto/technical-dispatch/internal/adapters/outbound/postgres/generated"
 	kafkaconn "github.com/Cristto/technical-dispatch/internal/application/ports/outbound/kafka"
 	postgresconn "github.com/Cristto/technical-dispatch/internal/application/ports/outbound/postgres"
+	apptechnician "github.com/Cristto/technical-dispatch/internal/application/usecase/technician"
 	"github.com/Cristto/technical-dispatch/internal/config"
 )
 
@@ -45,11 +51,11 @@ func run() error {
 
 	// Establish database connection with timeout. The defer ensures the connection
 	// will be closed when run() returns, regardless of success or failure.
-	db, err := postgresconn.Connect(connectCtx, databaseURL)
+	dbPool, err := postgresconn.Connect(connectCtx, databaseURL)
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer dbPool.Close()
 
 	// Establish Kafka connection with timeout. Similar to the database connection,
 	// this will be closed automatically on function exit.
@@ -59,15 +65,35 @@ func run() error {
 	}
 	defer kafkaConn.Close()
 
-	log.Println("PostgreSQL and Kafka connections established")
+	queries := sqlcdb.New(dbPool)
+	technicianRepository := postgresadapter.NewTechnicianRepository(queries)
+	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository)
+	registerHandler := httpadapter.NewRegisterTechnicianHandler(registerTechnician)
+	mux := http.NewServeMux()
+	mux.Handle("POST /technicians", registerHandler)
 
-	// Block indefinitely until the context is cancelled (signal received).
-	// This keeps the application running as a long-lived service.
-	<-ctx.Done()
+	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	serverErrors := make(chan error, 1)
+	go func() {
+		serverErrors <- server.ListenAndServe()
+	}()
 
-	// Check if the context was cancelled for an unexpected reason (not just
-	// from receiving SIGINT/SIGTERM). If so, return the error.
-	if err := ctx.Err(); !errors.Is(err, context.Canceled) {
+	log.Println("HTTP server listening on :8080; PostgreSQL and Kafka connections established")
+
+	select {
+	case <-ctx.Done():
+	case err := <-serverErrors:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("http server: %w", err)
+		}
+	}
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutdownCancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("http server shutdown: %w", err)
+	}
+	if err := ctx.Err(); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
 
