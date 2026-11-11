@@ -68,9 +68,12 @@ func run() error {
 	queries := sqlcdb.New(dbPool)
 	technicianRepository := postgresadapter.NewTechnicianRepository(queries)
 	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository)
+	updateTechnicianLocation := apptechnician.NewUpdateLocation(technicianRepository)
 	registerHandler := httpadapter.NewRegisterTechnicianHandler(registerTechnician)
+	updateLocationHandler := httpadapter.NewUpdateTechnicianLocationHandler(updateTechnicianLocation)
 	mux := http.NewServeMux()
 	mux.Handle("POST /technicians", registerHandler)
+	mux.Handle("PUT /technicians/{id}/location", updateLocationHandler)
 
 	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	serverErrors := make(chan error, 1)

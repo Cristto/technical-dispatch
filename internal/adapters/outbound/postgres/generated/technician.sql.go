@@ -7,6 +7,8 @@ package db
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const registerTechnician = `-- name: RegisterTechnician :one
@@ -23,6 +25,37 @@ type RegisterTechnicianParams struct {
 
 func (q *Queries) RegisterTechnician(ctx context.Context, arg RegisterTechnicianParams) (Technician, error) {
 	row := q.db.QueryRow(ctx, registerTechnician, arg.Name, arg.Latitude, arg.Longitude)
+	var i Technician
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Latitude,
+		&i.Longitude,
+		&i.Status,
+		&i.AcceptingJobs,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateTechnicianLocation = `-- name: UpdateTechnicianLocation :one
+UPDATE technicians
+SET latitude = $1,
+    longitude = $2,
+    updated_at = NOW()
+WHERE id = $3
+RETURNING id, name, latitude, longitude, status, accepting_jobs, created_at, updated_at
+`
+
+type UpdateTechnicianLocationParams struct {
+	Latitude  float64
+	Longitude float64
+	ID        pgtype.UUID
+}
+
+func (q *Queries) UpdateTechnicianLocation(ctx context.Context, arg UpdateTechnicianLocationParams) (Technician, error) {
+	row := q.db.QueryRow(ctx, updateTechnicianLocation, arg.Latitude, arg.Longitude, arg.ID)
 	var i Technician
 	err := row.Scan(
 		&i.ID,

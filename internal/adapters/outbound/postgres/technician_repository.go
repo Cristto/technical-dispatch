@@ -2,17 +2,20 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	db "github.com/Cristto/technical-dispatch/internal/adapters/outbound/postgres/generated"
-	"github.com/Cristto/technical-dispatch/internal/application/ports/outbound"
 	"github.com/Cristto/technical-dispatch/internal/domain/technician"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type TechnicianRepository struct {
 	queries *db.Queries
 }
 
-func NewTechnicianRepository(queries *db.Queries) outbound.TechnicianRepository {
+func NewTechnicianRepository(queries *db.Queries) *TechnicianRepository {
 	return &TechnicianRepository{queries: queries}
 }
 
@@ -26,6 +29,30 @@ func (r *TechnicianRepository) Register(ctx context.Context, tech technician.Tec
 		return technician.Technician{}, err
 	}
 
+	return technicianFromRecord(record), nil
+}
+
+func (r *TechnicianRepository) UpdateLocation(ctx context.Context, id string, latitude, longitude float64) (technician.Technician, error) {
+	var technicianID pgtype.UUID
+	if err := technicianID.Scan(id); err != nil {
+		return technician.Technician{}, fmt.Errorf("%w: %v", technician.ErrInvalidTechnicianID, err)
+	}
+
+	record, err := r.queries.UpdateTechnicianLocation(ctx, db.UpdateTechnicianLocationParams{
+		Latitude:  latitude,
+		Longitude: longitude,
+		ID:        technicianID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return technician.Technician{}, technician.ErrTechnicianNotFound
+		}
+		return technician.Technician{}, err
+	}
+	return technicianFromRecord(record), nil
+}
+
+func technicianFromRecord(record db.Technician) technician.Technician {
 	return technician.Technician{
 		ID:            record.ID.String(),
 		Name:          record.Name,
@@ -35,5 +62,5 @@ func (r *TechnicianRepository) Register(ctx context.Context, tech technician.Tec
 		AcceptingJobs: record.AcceptingJobs,
 		CreatedAt:     record.CreatedAt.Time,
 		UpdatedAt:     record.UpdatedAt.Time,
-	}, nil
+	}
 }

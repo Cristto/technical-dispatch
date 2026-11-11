@@ -10,6 +10,8 @@ import (
 )
 
 var ErrInvalidTechnician = errors.New("invalid technician")
+var ErrInvalidTechnicianID = errors.New("invalid technician ID")
+var ErrTechnicianNotFound = errors.New("technician not found")
 
 const StatusAvailable = "AVAILABLE"
 
@@ -31,10 +33,14 @@ func (t Technician) Validate() error {
 	if utf8.RuneCountInString(strings.TrimSpace(t.Name)) > 150 {
 		return fmt.Errorf("%w: name must be at most 150 characters", ErrInvalidTechnician)
 	}
-	if math.IsNaN(t.Latitude) || math.IsInf(t.Latitude, 0) || t.Latitude < -90 || t.Latitude > 90 {
+	return ValidateCoordinates(t.Latitude, t.Longitude)
+}
+
+func ValidateCoordinates(latitude, longitude float64) error {
+	if math.IsNaN(latitude) || math.IsInf(latitude, 0) || latitude < -90 || latitude > 90 {
 		return fmt.Errorf("%w: latitude must be between -90 and 90", ErrInvalidTechnician)
 	}
-	if math.IsNaN(t.Longitude) || math.IsInf(t.Longitude, 0) || t.Longitude < -180 || t.Longitude > 180 {
+	if math.IsNaN(longitude) || math.IsInf(longitude, 0) || longitude < -180 || longitude > 180 {
 		return fmt.Errorf("%w: longitude must be between -180 and 180", ErrInvalidTechnician)
 	}
 	return nil

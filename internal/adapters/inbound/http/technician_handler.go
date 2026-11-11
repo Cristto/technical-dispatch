@@ -65,26 +65,89 @@ func (h *RegisterTechnicianHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 		Longitude: *req.Longitude,
 	})
 	if err != nil {
-		if errors.Is(err, domain.ErrInvalidTechnician) {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "could not register technician")
+		writeTechnicianError(w, err, "could not register technician")
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(registerTechnicianResponse{
-		ID:            registered.ID,
-		Name:          registered.Name,
-		Latitude:      registered.Latitude,
-		Longitude:     registered.Longitude,
-		Status:        registered.Status,
-		AcceptingJobs: registered.AcceptingJobs,
-		CreatedAt:     registered.CreatedAt,
-		UpdatedAt:     registered.UpdatedAt,
+	writeTechnicianResponse(w, http.StatusCreated, registered)
+}
+
+type UpdateTechnicianLocationHandler struct {
+	update inbound.UpdateTechnicianLocation
+}
+
+func NewUpdateTechnicianLocationHandler(update inbound.UpdateTechnicianLocation) *UpdateTechnicianLocationHandler {
+	return &UpdateTechnicianLocationHandler{update: update}
+}
+
+type updateTechnicianLocationRequest struct {
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+}
+
+func (h *UpdateTechnicianLocationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		w.Header().Set("Allow", http.MethodPut)
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "technician ID is required")
+		return
+	}
+
+	var req updateTechnicianLocationRequest
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "request body must contain one JSON object")
+		return
+	}
+	if req.Latitude == nil || req.Longitude == nil {
+		writeError(w, http.StatusBadRequest, "latitude and longitude are required")
+		return
+	}
+
+	updated, err := h.update.Execute(r.Context(), id, inbound.UpdateTechnicianLocationInput{
+		Latitude:  *req.Latitude,
+		Longitude: *req.Longitude,
 	})
+	if err != nil {
+		writeTechnicianError(w, err, "could not update technician location")
+		return
+	}
+	writeTechnicianResponse(w, http.StatusOK, updated)
+}
+
+func writeTechnicianResponse(w http.ResponseWriter, status int, technician domain.Technician) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(registerTechnicianResponse{
+		ID:            technician.ID,
+		Name:          technician.Name,
+		Latitude:      technician.Latitude,
+		Longitude:     technician.Longitude,
+		Status:        technician.Status,
+		AcceptingJobs: technician.AcceptingJobs,
+		CreatedAt:     technician.CreatedAt,
+		UpdatedAt:     technician.UpdatedAt,
+	})
+}
+
+func writeTechnicianError(w http.ResponseWriter, err error, internalMessage string) {
+	switch {
+	case errors.Is(err, domain.ErrInvalidTechnician), errors.Is(err, domain.ErrInvalidTechnicianID):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, domain.ErrTechnicianNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, internalMessage)
+	}
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
