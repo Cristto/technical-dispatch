@@ -70,13 +70,16 @@ func run() error {
 	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository)
 	updateTechnicianLocation := apptechnician.NewUpdateLocation(technicianRepository)
 	updateTechnicianAvailability := apptechnician.NewUpdateAvailability(technicianRepository)
+	listTechnicians := apptechnician.NewListTechnicians(technicianRepository)
 	registerHandler := httpadapter.NewRegisterTechnicianHandler(registerTechnician)
 	updateLocationHandler := httpadapter.NewUpdateTechnicianLocationHandler(updateTechnicianLocation)
 	updateAvailabilityHandler := httpadapter.NewUpdateTechnicianAvailabilityHandler(updateTechnicianAvailability)
+	listTechniciansHandler := httpadapter.NewListTechniciansHandler(listTechnicians)
 	mux := http.NewServeMux()
 	mux.Handle("POST /technicians", registerHandler)
 	mux.Handle("PUT /technicians/{id}/location", updateLocationHandler)
 	mux.Handle("PUT /technicians/{id}/availability", updateAvailabilityHandler)
+	mux.Handle("GET /technicians", listTechniciansHandler)
 
 	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	serverErrors := make(chan error, 1)

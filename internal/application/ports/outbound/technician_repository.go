@@ -17,3 +17,7 @@ type TechnicianLocationRepository interface {
 type TechnicianAvailabilityRepository interface {
 	UpdateAvailability(ctx context.Context, id string, acceptingJobs bool) (technician.Technician, error)
 }
+
+type TechnicianListRepository interface {
+	List(ctx context.Context, statusFilter *string, acceptingJobsFilter *bool) ([]technician.Technician, error)
+}

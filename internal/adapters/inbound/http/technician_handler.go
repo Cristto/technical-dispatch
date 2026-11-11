@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/Cristto/technical-dispatch/internal/application/ports/inbound"
@@ -172,6 +173,73 @@ func (h *UpdateTechnicianAvailabilityHandler) ServeHTTP(w http.ResponseWriter, r
 		return
 	}
 	writeTechnicianResponse(w, http.StatusOK, updated)
+}
+
+type ListTechniciansHandler struct {
+	list inbound.ListTechnicians
+}
+
+func NewListTechniciansHandler(list inbound.ListTechnicians) *ListTechniciansHandler {
+	return &ListTechniciansHandler{list: list}
+}
+
+type listTechniciansResponse struct {
+	Technicians []registerTechnicianResponse `json:"technicians"`
+}
+
+func (h *ListTechniciansHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	var statusFilter *string
+	if value, ok := r.URL.Query()["status"]; ok {
+		status := ""
+		if len(value) > 0 {
+			status = value[0]
+		}
+		statusFilter = &status
+	}
+	var acceptingJobsFilter *bool
+	if value, ok := r.URL.Query()["accepting_jobs"]; ok {
+		if len(value) == 0 || (value[0] != "true" && value[0] != "false") {
+			writeError(w, http.StatusBadRequest, "accepting_jobs must be true or false")
+			return
+		}
+		acceptingJobs, err := strconv.ParseBool(value[0])
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "accepting_jobs must be true or false")
+			return
+		}
+		acceptingJobsFilter = &acceptingJobs
+	}
+
+	technicians, err := h.list.Execute(r.Context(), inbound.ListTechniciansInput{
+		StatusFilter:        statusFilter,
+		AcceptingJobsFilter: acceptingJobsFilter,
+	})
+	if err != nil {
+		writeTechnicianError(w, err, "could not list technicians")
+		return
+	}
+
+	response := listTechniciansResponse{Technicians: make([]registerTechnicianResponse, 0, len(technicians))}
+	for _, technician := range technicians {
+		response.Technicians = append(response.Technicians, registerTechnicianResponse{
+			ID:            technician.ID,
+			Name:          technician.Name,
+			Latitude:      technician.Latitude,
+			Longitude:     technician.Longitude,
+			Status:        technician.Status,
+			AcceptingJobs: technician.AcceptingJobs,
+			CreatedAt:     technician.CreatedAt,
+			UpdatedAt:     technician.UpdatedAt,
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(response)
 }
 
 func writeTechnicianResponse(w http.ResponseWriter, status int, technician domain.Technician) {

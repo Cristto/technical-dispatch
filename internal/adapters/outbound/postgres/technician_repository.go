@@ -71,6 +71,26 @@ func (r *TechnicianRepository) UpdateAvailability(ctx context.Context, id string
 	return technicianFromRecord(record), nil
 }
 
+func (r *TechnicianRepository) List(ctx context.Context, statusFilter *string, acceptingJobsFilter *bool) ([]technician.Technician, error) {
+	params := db.ListTechniciansParams{}
+	if statusFilter != nil {
+		params.StatusFilter = pgtype.Text{String: *statusFilter, Valid: true}
+	}
+	if acceptingJobsFilter != nil {
+		params.AcceptingJobsFilter = pgtype.Bool{Bool: *acceptingJobsFilter, Valid: true}
+	}
+
+	records, err := r.queries.ListTechnicians(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	technicians := make([]technician.Technician, 0, len(records))
+	for _, record := range records {
+		technicians = append(technicians, technicianFromRecord(record))
+	}
+	return technicians, nil
+}
+
 func technicianFromRecord(record db.Technician) technician.Technician {
 	return technician.Technician{
 		ID:            record.ID.String(),

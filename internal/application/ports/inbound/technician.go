@@ -32,3 +32,12 @@ type UpdateTechnicianAvailabilityInput struct {
 type UpdateTechnicianAvailability interface {
 	Execute(ctx context.Context, id string, input UpdateTechnicianAvailabilityInput) (technician.Technician, error)
 }
+
+type ListTechniciansInput struct {
+	StatusFilter        *string
+	AcceptingJobsFilter *bool
+}
+
+type ListTechnicians interface {
+	Execute(ctx context.Context, input ListTechniciansInput) ([]technician.Technician, error)
+}

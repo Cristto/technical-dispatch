@@ -11,6 +11,48 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listTechnicians = `-- name: ListTechnicians :many
+SELECT id, name, latitude, longitude, status, accepting_jobs, created_at, updated_at
+FROM technicians
+WHERE ($1::varchar IS NULL OR status = UPPER($1::varchar))
+  AND ($2::boolean IS NULL OR accepting_jobs = $2::boolean)
+ORDER BY created_at DESC, id ASC
+`
+
+type ListTechniciansParams struct {
+	StatusFilter        pgtype.Text
+	AcceptingJobsFilter pgtype.Bool
+}
+
+func (q *Queries) ListTechnicians(ctx context.Context, arg ListTechniciansParams) ([]Technician, error) {
+	rows, err := q.db.Query(ctx, listTechnicians, arg.StatusFilter, arg.AcceptingJobsFilter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Technician
+	for rows.Next() {
+		var i Technician
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Latitude,
+			&i.Longitude,
+			&i.Status,
+			&i.AcceptingJobs,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const registerTechnician = `-- name: RegisterTechnician :one
 INSERT INTO technicians (name, latitude, longitude, status, accepting_jobs)
 VALUES ($1, $2, $3, 'AVAILABLE', TRUE)
