@@ -85,3 +85,53 @@ func TestRegisterTechnicianHandlerReturnsInternalError(t *testing.T) {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
 	}
 }
+
+type locationHandlerRepositoryStub struct {
+	updated domain.Technician
+	err     error
+}
+
+func (s *locationHandlerRepositoryStub) UpdateLocation(_ context.Context, _ string, latitude, longitude float64) (domain.Technician, error) {
+	s.updated.Latitude = latitude
+	s.updated.Longitude = longitude
+	return s.updated, s.err
+}
+
+func TestUpdateTechnicianLocationHandler(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		id         string
+		err        error
+		wantStatus int
+	}{
+		{name: "updated", body: `{"latitude":40.4,"longitude":-3.7}`, id: "tech-1", wantStatus: http.StatusOK},
+		{name: "missing coordinate", body: `{"latitude":40.4}`, id: "tech-1", wantStatus: http.StatusBadRequest},
+		{name: "invalid coordinate", body: `{"latitude":91,"longitude":0}`, id: "tech-1", wantStatus: http.StatusBadRequest},
+		{name: "invalid technician ID", body: `{"latitude":0,"longitude":0}`, id: "bad-id", err: domain.ErrInvalidTechnicianID, wantStatus: http.StatusBadRequest},
+		{name: "technician not found", body: `{"latitude":0,"longitude":0}`, id: "missing", err: domain.ErrTechnicianNotFound, wantStatus: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := &locationHandlerRepositoryStub{updated: domain.Technician{ID: tt.id}, err: tt.err}
+			handler := NewUpdateTechnicianLocationHandler(technician.NewUpdateLocation(repository))
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPut, "/technicians/"+tt.id+"/location", strings.NewReader(tt.body))
+			request.SetPathValue("id", tt.id)
+
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", recorder.Code, tt.wantStatus, recorder.Body.String())
+			}
+			if tt.wantStatus == http.StatusOK {
+				var got registerTechnicianResponse
+				if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+					t.Fatalf("decode response: %v", err)
+				}
+				if got.Latitude != 40.4 || got.Longitude != -3.7 {
+					t.Errorf("response coordinates = (%v, %v), want (40.4, -3.7)", got.Latitude, got.Longitude)
+				}
+			}
+		})
+	}
+}
