@@ -186,3 +186,81 @@ func TestUpdateTechnicianAvailabilityHandler(t *testing.T) {
 		})
 	}
 }
+
+type listHandlerRepositoryStub struct {
+	statusFilter        *string
+	acceptingJobsFilter *bool
+	technicians         []domain.Technician
+	err                 error
+	called              bool
+}
+
+func (s *listHandlerRepositoryStub) List(_ context.Context, statusFilter *string, acceptingJobsFilter *bool) ([]domain.Technician, error) {
+	s.called = true
+	s.statusFilter = statusFilter
+	s.acceptingJobsFilter = acceptingJobsFilter
+	return s.technicians, s.err
+}
+
+func TestListTechniciansHandler(t *testing.T) {
+	tests := []struct {
+		name       string
+		target     string
+		wantStatus int
+	}{
+		{name: "unfiltered list", target: "/technicians", wantStatus: http.StatusOK},
+		{name: "filters", target: "/technicians?status=BUSY&accepting_jobs=false", wantStatus: http.StatusOK},
+		{name: "invalid status", target: "/technicians?status=OFFLINE", wantStatus: http.StatusBadRequest},
+		{name: "invalid accepting filter", target: "/technicians?accepting_jobs=maybe", wantStatus: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repository := &listHandlerRepositoryStub{technicians: []domain.Technician{{ID: "tech-1", Name: "Ada", Status: "BUSY"}}}
+			handler := NewListTechniciansHandler(technician.NewListTechnicians(repository))
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodGet, tt.target, nil)
+
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", recorder.Code, tt.wantStatus, recorder.Body.String())
+			}
+			if tt.wantStatus != http.StatusOK {
+				if repository.called {
+					t.Fatal("repository.List() called for invalid filter")
+				}
+				return
+			}
+			if !repository.called {
+				t.Fatal("repository.List() was not called")
+			}
+			if strings.Contains(tt.target, "status=BUSY") && (repository.statusFilter == nil || *repository.statusFilter != "BUSY") {
+				t.Errorf("status filter = %v, want BUSY", repository.statusFilter)
+			}
+			if strings.Contains(tt.target, "accepting_jobs=false") && (repository.acceptingJobsFilter == nil || *repository.acceptingJobsFilter) {
+				t.Errorf("accepting_jobs filter = %v, want false", repository.acceptingJobsFilter)
+			}
+			var got listTechniciansResponse
+			if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if len(got.Technicians) != 1 || got.Technicians[0].ID != "tech-1" {
+				t.Errorf("technicians = %v, want one technician with ID tech-1", got.Technicians)
+			}
+		})
+	}
+}
+
+func TestListTechniciansHandlerReturnsEmptyArray(t *testing.T) {
+	repository := &listHandlerRepositoryStub{}
+	handler := NewListTechniciansHandler(technician.NewListTechnicians(repository))
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/technicians", nil)
+
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+	if body := strings.TrimSpace(recorder.Body.String()); body != `{"technicians":[]}` {
+		t.Errorf("body = %s, want {\"technicians\":[]}", body)
+	}
+}
