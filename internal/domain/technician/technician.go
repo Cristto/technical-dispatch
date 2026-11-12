@@ -13,19 +13,6 @@ var ErrInvalidTechnician = errors.New("invalid technician")
 var ErrInvalidTechnicianID = errors.New("invalid technician ID")
 var ErrTechnicianNotFound = errors.New("technician not found")
 
-const StatusAvailable = "AVAILABLE"
-const StatusBusy = "BUSY"
-const StatusUnavailable = "UNAVAILABLE"
-
-func ValidateStatus(status string) error {
-	switch status {
-	case StatusAvailable, StatusBusy, StatusUnavailable:
-		return nil
-	default:
-		return fmt.Errorf("%w: invalid status", ErrInvalidTechnician)
-	}
-}
-
 type Technician struct {
 	ID            string
 	Name          string

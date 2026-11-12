@@ -10,13 +10,13 @@ import (
 	"syscall"
 	"time"
 
-	httpadapter "github.com/Cristto/technical-dispatch/internal/adapters/inbound/http"
-	postgresadapter "github.com/Cristto/technical-dispatch/internal/adapters/outbound/postgres"
-	sqlcdb "github.com/Cristto/technical-dispatch/internal/adapters/outbound/postgres/generated"
-	kafkaconn "github.com/Cristto/technical-dispatch/internal/application/ports/outbound/kafka"
-	postgresconn "github.com/Cristto/technical-dispatch/internal/application/ports/outbound/postgres"
-	apptechnician "github.com/Cristto/technical-dispatch/internal/application/usecase/technician"
+	apptechnician "github.com/Cristto/technical-dispatch/internal/application/technician"
 	"github.com/Cristto/technical-dispatch/internal/config"
+	kafkaconn "github.com/Cristto/technical-dispatch/internal/infrastructure/kafka"
+	postgresconn "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres"
+	sqlcdb "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres/generated"
+	httpadapter "github.com/Cristto/technical-dispatch/internal/interfaceadapters/controller/http"
+	postgresadapter "github.com/Cristto/technical-dispatch/internal/interfaceadapters/persistence/postgres"
 )
 
 // main is the entry point of the application. It runs the run function and exits
@@ -57,14 +57,6 @@ func run() error {
 	}
 	defer dbPool.Close()
 
-	// Establish Kafka connection with timeout. Similar to the database connection,
-	// this will be closed automatically on function exit.
-	kafkaConn, err := kafkaconn.Connect(connectCtx, kafkaBrokers)
-	if err != nil {
-		return err
-	}
-	defer kafkaConn.Close()
-
 	queries := sqlcdb.New(dbPool)
 	technicianRepository := postgresadapter.NewTechnicianRepository(queries)
 	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository)
@@ -82,6 +74,15 @@ func run() error {
 	mux.Handle("GET /technicians", listTechniciansHandler)
 
 	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+
+	// Establish Kafka connection with timeout. Similar to the database connection,
+	// this will be closed automatically on function exit.
+	kafkaConn, err := kafkaconn.Connect(connectCtx, kafkaBrokers)
+	if err != nil {
+		return err
+	}
+	defer kafkaConn.Close()
+
 	serverErrors := make(chan error, 1)
 	go func() {
 		serverErrors <- server.ListenAndServe()
