@@ -1,0 +1,41 @@
+package technician
+
+import (
+	"context"
+	"strings"
+
+	domain "github.com/Cristto/technical-dispatch/internal/domain/technician"
+)
+
+// RegisterTechnicianInput contains the data needed to register a technician.
+type RegisterTechnicianInput struct {
+	Name      string
+	Latitude  float64
+	Longitude float64
+}
+
+// RegisterTechnician applies the registration rules before persisting a technician.
+type RegisterTechnician struct {
+	repository TechnicianRepository
+}
+
+// NewRegisterTechnician injects the repository contract so the use case stays independent of PostgreSQL.
+func NewRegisterTechnician(repository TechnicianRepository) *RegisterTechnician {
+	return &RegisterTechnician{repository: repository}
+}
+
+func (uc *RegisterTechnician) Execute(ctx context.Context, input RegisterTechnicianInput) (domain.Technician, error) {
+	// Normalize the name once so storage and later reads use the same value.
+	tech := domain.Technician{
+		Name:          strings.TrimSpace(input.Name),
+		Latitude:      input.Latitude,
+		Longitude:     input.Longitude,
+		Status:        domain.StatusAvailable,
+		AcceptingJobs: true,
+	}
+	// Validate the complete domain entity before making the repository call.
+	if err := tech.Validate(); err != nil {
+		return domain.Technician{}, err
+	}
+	return uc.repository.Register(ctx, tech)
+}

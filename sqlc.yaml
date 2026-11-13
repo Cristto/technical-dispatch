@@ -1,10 +1,10 @@
 version: "2"
 sql:
   - engine: "postgresql"
-    schema: "db/migrations"
-    queries: "internal/adapters/outbound/postgres/queries"
+    schema: "sql/migrations"
+    queries: "sql/queries"
     gen:
       go:
         package: "db"
-        out: "internal/adapters/outbound/postgres/generated"
+        out: "internal/infrastructure/postgres/generated"
         sql_package: "pgx/v5"
