@@ -11,15 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// TechnicianRepository adapts PostgreSQL/sqlc operations to the application repository contract.
 type TechnicianRepository struct {
 	queries *db.Queries
 }
 
+// NewTechnicianRepository injects sqlc's generated query methods into the persistence adapter.
 func NewTechnicianRepository(queries *db.Queries) *TechnicianRepository {
 	return &TechnicianRepository{queries: queries}
 }
 
 func (r *TechnicianRepository) Register(ctx context.Context, tech technician.Technician) (technician.Technician, error) {
+	// Database defaults provide the initial status and availability for new records.
 	record, err := r.queries.RegisterTechnician(ctx, db.RegisterTechnicianParams{
 		Name:      tech.Name,
 		Latitude:  tech.Latitude,
@@ -55,6 +58,7 @@ func (r *TechnicianRepository) UpdateLocation(ctx context.Context, id string, la
 func (r *TechnicianRepository) UpdateAvailability(ctx context.Context, id string, acceptingJobs bool) (technician.Technician, error) {
 	var technicianID pgtype.UUID
 	if err := technicianID.Scan(id); err != nil {
+		// Translate malformed external IDs into a domain error understood by the controller.
 		return technician.Technician{}, fmt.Errorf("%w: %v", technician.ErrInvalidTechnicianID, err)
 	}
 
@@ -64,6 +68,7 @@ func (r *TechnicianRepository) UpdateAvailability(ctx context.Context, id string
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			// A valid UUID with no matching row represents a missing technician.
 			return technician.Technician{}, technician.ErrTechnicianNotFound
 		}
 		return technician.Technician{}, err
@@ -72,6 +77,7 @@ func (r *TechnicianRepository) UpdateAvailability(ctx context.Context, id string
 }
 
 func (r *TechnicianRepository) List(ctx context.Context, statusFilter *string, acceptingJobsFilter *bool) ([]technician.Technician, error) {
+	// sqlc uses nullable wrapper types to represent omitted optional filters.
 	params := db.ListTechniciansParams{}
 	if statusFilter != nil {
 		params.StatusFilter = pgtype.Text{String: *statusFilter, Valid: true}

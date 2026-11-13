@@ -6,6 +6,7 @@ const StatusAvailable = "AVAILABLE"
 const StatusBusy = "BUSY"
 const StatusUnavailable = "UNAVAILABLE"
 
+// ValidateStatus accepts only the statuses exposed by the technician domain.
 func ValidateStatus(status string) error {
 	switch status {
 	case StatusAvailable, StatusBusy, StatusUnavailable:

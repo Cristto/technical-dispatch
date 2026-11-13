@@ -12,14 +12,17 @@ import (
 	domain "github.com/Cristto/technical-dispatch/internal/domain/technician"
 )
 
+// RegisterTechnicianHandler translates an HTTP registration request into an application call.
 type RegisterTechnicianHandler struct {
 	register *app.RegisterTechnician
 }
 
+// NewRegisterTechnicianHandler receives the concrete use case because controllers call application behavior directly.
 func NewRegisterTechnicianHandler(register *app.RegisterTechnician) *RegisterTechnicianHandler {
 	return &RegisterTechnicianHandler{register: register}
 }
 
+// Pointer fields distinguish a missing coordinate from its valid zero value.
 type registerTechnicianRequest struct {
 	Name      string   `json:"name"`
 	Latitude  *float64 `json:"latitude"`
@@ -46,6 +49,7 @@ func (h *RegisterTechnicianHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 
 	var req registerTechnicianRequest
 	decoder := json.NewDecoder(r.Body)
+	// Reject unknown fields and trailing JSON so one request maps to exactly one input.
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -73,10 +77,12 @@ func (h *RegisterTechnicianHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 	writeTechnicianResponse(w, http.StatusCreated, registered)
 }
 
+// UpdateTechnicianLocationHandler handles HTTP requests to change a technician's coordinates.
 type UpdateTechnicianLocationHandler struct {
 	update *app.UpdateLocation
 }
 
+// NewUpdateTechnicianLocationHandler injects the use case that performs location updates.
 func NewUpdateTechnicianLocationHandler(update *app.UpdateLocation) *UpdateTechnicianLocationHandler {
 	return &UpdateTechnicianLocationHandler{update: update}
 }
@@ -100,6 +106,7 @@ func (h *UpdateTechnicianLocationHandler) ServeHTTP(w http.ResponseWriter, r *ht
 
 	var req updateTechnicianLocationRequest
 	decoder := json.NewDecoder(r.Body)
+	// Pointer fields below make omitted coordinates detectable independently of zero values.
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -125,10 +132,12 @@ func (h *UpdateTechnicianLocationHandler) ServeHTTP(w http.ResponseWriter, r *ht
 	writeTechnicianResponse(w, http.StatusOK, updated)
 }
 
+// UpdateTechnicianAvailabilityHandler handles HTTP requests to change job acceptance.
 type UpdateTechnicianAvailabilityHandler struct {
 	update *app.UpdateAvailability
 }
 
+// NewUpdateTechnicianAvailabilityHandler injects the use case that applies availability rules.
 func NewUpdateTechnicianAvailabilityHandler(update *app.UpdateAvailability) *UpdateTechnicianAvailabilityHandler {
 	return &UpdateTechnicianAvailabilityHandler{update: update}
 }
@@ -151,6 +160,7 @@ func (h *UpdateTechnicianAvailabilityHandler) ServeHTTP(w http.ResponseWriter, r
 
 	var req updateTechnicianAvailabilityRequest
 	decoder := json.NewDecoder(r.Body)
+	// A pointer allows false to be accepted while still detecting an omitted field.
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -175,10 +185,12 @@ func (h *UpdateTechnicianAvailabilityHandler) ServeHTTP(w http.ResponseWriter, r
 	writeTechnicianResponse(w, http.StatusOK, updated)
 }
 
+// ListTechniciansHandler translates HTTP filters into a technician listing request.
 type ListTechniciansHandler struct {
 	list *app.ListTechnicians
 }
 
+// NewListTechniciansHandler injects the use case that validates filters and retrieves technicians.
 func NewListTechniciansHandler(list *app.ListTechnicians) *ListTechniciansHandler {
 	return &ListTechniciansHandler{list: list}
 }
@@ -195,6 +207,7 @@ func (h *ListTechniciansHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	}
 
 	var statusFilter *string
+	// Preserve absence as nil so it remains distinct from an explicitly empty query value.
 	if value, ok := r.URL.Query()["status"]; ok {
 		status := ""
 		if len(value) > 0 {
@@ -203,6 +216,7 @@ func (h *ListTechniciansHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		statusFilter = &status
 	}
 	var acceptingJobsFilter *bool
+	// Parse only when supplied; false is a meaningful filter, not an absent value.
 	if value, ok := r.URL.Query()["accepting_jobs"]; ok {
 		if len(value) == 0 || (value[0] != "true" && value[0] != "false") {
 			writeError(w, http.StatusBadRequest, "accepting_jobs must be true or false")
@@ -258,6 +272,7 @@ func writeTechnicianResponse(w http.ResponseWriter, status int, technician domai
 }
 
 func writeTechnicianError(w http.ResponseWriter, err error, internalMessage string) {
+	// Expose expected domain errors while keeping unexpected infrastructure details private.
 	switch {
 	case errors.Is(err, domain.ErrInvalidTechnician), errors.Is(err, domain.ErrInvalidTechnicianID):
 		writeError(w, http.StatusBadRequest, err.Error())

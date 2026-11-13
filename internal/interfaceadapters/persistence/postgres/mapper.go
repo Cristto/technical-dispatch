@@ -6,6 +6,7 @@ import (
 )
 
 func technicianFromRecord(record db.Technician) technician.Technician {
+	// Keep sqlc and pgtype representations out of the domain model.
 	return technician.Technician{
 		ID:            record.ID.String(),
 		Name:          record.Name,

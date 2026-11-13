@@ -13,6 +13,8 @@ var ErrInvalidTechnician = errors.New("invalid technician")
 var ErrInvalidTechnicianID = errors.New("invalid technician ID")
 var ErrTechnicianNotFound = errors.New("technician not found")
 
+// Technician is the domain entity shared by UC01 operations.
+// Its fields contain business data and do not depend on HTTP or database types.
 type Technician struct {
 	ID            string
 	Name          string
@@ -34,7 +36,9 @@ func (t Technician) Validate() error {
 	return ValidateCoordinates(t.Latitude, t.Longitude)
 }
 
+// ValidateCoordinates is shared by registration and location updates.
 func ValidateCoordinates(latitude, longitude float64) error {
+	// NaN and infinities need explicit rejection because range comparisons alone do not reject NaN.
 	if math.IsNaN(latitude) || math.IsInf(latitude, 0) || latitude < -90 || latitude > 90 {
 		return fmt.Errorf("%w: latitude must be between -90 and 90", ErrInvalidTechnician)
 	}

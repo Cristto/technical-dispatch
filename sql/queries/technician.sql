@@ -11,6 +11,7 @@ WHERE (sqlc.narg(status_filter)::varchar IS NULL OR status = UPPER(sqlc.narg(sta
 ORDER BY created_at DESC, id ASC;
 
 -- name: UpdateTechnicianAvailability :one
+-- Keep BUSY unchanged: availability controls future assignments and must not alter active work.
 UPDATE technicians
 SET accepting_jobs = sqlc.arg(accepting_jobs),
     status = CASE
