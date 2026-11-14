@@ -24,6 +24,9 @@ func (s *technicianRepositoryStub) Register(_ context.Context, tech technician.T
 	return tech, nil
 }
 
+// All interface methods are defined here because an implementation must provide every method.
+// By defining all four methods with a *technicianRepositoryStub receiver,
+// Go recognizes this type as satisfying the interface as long as the signatures match exactly.
 func (*technicianRepositoryStub) UpdateLocation(context.Context, string, float64, float64) (technician.Technician, error) {
 	return technician.Technician{}, nil
 }
