@@ -1,0 +1,31 @@
+meta {
+  name: Update technician location
+  type: http
+  seq: 1
+}
+
+put {
+  url: http://localhost:8080/technicians/{{technicianId}}/location
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "latitude": 40.4168,
+    "longitude": -3.7038
+  }
+}
+
+vars:pre-request {
+  technicianId: ef8001e8-20bc-428e-bb7b-82591e21999d
+}
+
+assert {
+  res.status: 200
+}

@@ -1,0 +1,28 @@
+meta {
+  name: Register technician
+  type: http
+  seq: 1
+}
+
+post {
+  url: http://localhost:8080/technicians
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "name": "Ada Lovelace",
+    "latitude": 51.5072,
+    "longitude": -0.1276
+  }
+}
+
+assert {
+  res.status: 201
+}

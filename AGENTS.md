@@ -28,6 +28,16 @@ All comments in the code must be written in **English**.
 - Use the generated sqlc methods and types. Never modify generated code manually.
 - If the database schema changes, create the corresponding migration before generating code.
 
+## Bruno Collections
+- Create one folder per use case under `bruno/` (for example, `bruno/UC01 - Technicians`).
+- Keep all Bruno collections and related environment files for a use case inside that use case's folder.
+
+## Git
+- Write all commit messages in English using the Conventional Commits format (for example, `feat(technicians): add availability update`).
+
+## Code Comments
+- Write all code comments in English.
+
 ## Testing
 - Use Go's `testing` package and `testify` when needed.
 - Follow existing test patterns and verify observable behavior.

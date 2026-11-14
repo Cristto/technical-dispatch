@@ -1,0 +1,19 @@
+meta {
+  name: List technicians
+  type: http
+  seq: 1
+}
+
+get {
+  url: http://localhost:8080/technicians
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+assert {
+  res.status: 200
+}
