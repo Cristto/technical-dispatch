@@ -65,17 +65,23 @@ func run() error {
 	updateTechnicianAvailability := apptechnician.NewUpdateAvailability(technicianRepository)
 	listTechnicians := apptechnician.NewListTechnicians(technicianRepository)
 	createJob := appjob.NewCreateJob(postgresadapter.NewJobRepository(queries))
+	getJob := appjob.NewGetJob(postgresadapter.NewJobRepository(queries))
+	listJobs := appjob.NewListJobs(postgresadapter.NewJobRepository(queries))
 	registerHandler := httpadapter.NewRegisterTechnicianHandler(registerTechnician)
 	updateLocationHandler := httpadapter.NewUpdateTechnicianLocationHandler(updateTechnicianLocation)
 	updateAvailabilityHandler := httpadapter.NewUpdateTechnicianAvailabilityHandler(updateTechnicianAvailability)
 	listTechniciansHandler := httpadapter.NewListTechniciansHandler(listTechnicians)
 	createJobHandler := httpadapter.NewCreateJobHandler(createJob)
+	getJobHandler := httpadapter.NewGetJobHandler(getJob)
+	listJobsHandler := httpadapter.NewListJobsHandler(listJobs)
 	mux := http.NewServeMux()
 	mux.Handle("POST /technicians", registerHandler)
 	mux.Handle("PUT /technicians/{id}/location", updateLocationHandler)
 	mux.Handle("PUT /technicians/{id}/availability", updateAvailabilityHandler)
 	mux.Handle("GET /technicians", listTechniciansHandler)
 	mux.Handle("POST /jobs", createJobHandler)
+	mux.Handle("GET /jobs/{id}", getJobHandler)
+	mux.Handle("GET /jobs", listJobsHandler)
 
 	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
