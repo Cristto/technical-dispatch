@@ -1,0 +1,18 @@
+meta {
+  name: Create Job - Zero Technicians
+  type: http
+  seq: 10
+}
+
+url: {{url}}/jobs
+method: POST
+body: json {
+  {
+    "latitude": 40.4168,
+    "longitude": -3.7038,
+    "required_technicians": 0
+  }
+}
+headers {
+  Content-Type: application/json
+}

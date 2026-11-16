@@ -1,0 +1,11 @@
+meta {
+  name: Start Job - Wrong Method (POST)
+  type: http
+  seq: 25
+}
+
+url: {{url}}/jobs/{{job_id}}/start
+method: POST
+headers {
+  Content-Type: application/json
+}

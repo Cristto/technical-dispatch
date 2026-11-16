@@ -1,0 +1,11 @@
+meta {
+  name: List Jobs - Invalid Status Filter
+  type: http
+  seq: 16
+}
+
+url: {{url}}/jobs?status=INVALID
+method: GET
+headers {
+  Content-Type: application/json
+}

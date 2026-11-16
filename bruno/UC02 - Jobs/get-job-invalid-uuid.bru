@@ -1,0 +1,11 @@
+meta {
+  name: Get Job - Invalid UUID
+  type: http
+  seq: 14
+}
+
+url: {{url}}/jobs/not-a-uuid
+method: GET
+headers {
+  Content-Type: application/json
+}

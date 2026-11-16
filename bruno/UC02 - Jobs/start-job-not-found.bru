@@ -1,0 +1,11 @@
+meta {
+  name: Start Job - Not Found
+  type: http
+  seq: 24
+}
+
+url: {{url}}/jobs/00000000-0000-0000-0000-000000000000/start
+method: PATCH
+headers {
+  Content-Type: application/json
+}

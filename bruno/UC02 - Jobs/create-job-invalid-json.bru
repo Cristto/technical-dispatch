@@ -1,0 +1,14 @@
+meta {
+  name: Create Job - Invalid JSON
+  type: http
+  seq: 12
+}
+
+url: {{url}}/jobs
+method: POST
+body: text {
+  {invalid json
+}
+headers {
+  Content-Type: application/json
+}

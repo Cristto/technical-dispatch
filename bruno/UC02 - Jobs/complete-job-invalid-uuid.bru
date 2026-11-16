@@ -1,0 +1,11 @@
+meta {
+  name: Complete Job - Invalid UUID
+  type: http
+  seq: 27
+}
+
+url: {{url}}/jobs/not-a-uuid/complete
+method: PATCH
+headers {
+  Content-Type: application/json
+}
