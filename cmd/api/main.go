@@ -11,6 +11,7 @@ import (
 	"time"
 
 	apptechnician "github.com/Cristto/technical-dispatch/internal/application/technician"
+	appjob "github.com/Cristto/technical-dispatch/internal/application/job"
 	"github.com/Cristto/technical-dispatch/internal/config"
 	kafkaconn "github.com/Cristto/technical-dispatch/internal/infrastructure/kafka"
 	postgresconn "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres"
@@ -63,15 +64,18 @@ func run() error {
 	updateTechnicianLocation := apptechnician.NewUpdateLocation(technicianRepository)
 	updateTechnicianAvailability := apptechnician.NewUpdateAvailability(technicianRepository)
 	listTechnicians := apptechnician.NewListTechnicians(technicianRepository)
+	createJob := appjob.NewCreateJob(postgresadapter.NewJobRepository(queries))
 	registerHandler := httpadapter.NewRegisterTechnicianHandler(registerTechnician)
 	updateLocationHandler := httpadapter.NewUpdateTechnicianLocationHandler(updateTechnicianLocation)
 	updateAvailabilityHandler := httpadapter.NewUpdateTechnicianAvailabilityHandler(updateTechnicianAvailability)
 	listTechniciansHandler := httpadapter.NewListTechniciansHandler(listTechnicians)
+	createJobHandler := httpadapter.NewCreateJobHandler(createJob)
 	mux := http.NewServeMux()
 	mux.Handle("POST /technicians", registerHandler)
 	mux.Handle("PUT /technicians/{id}/location", updateLocationHandler)
 	mux.Handle("PUT /technicians/{id}/availability", updateAvailabilityHandler)
 	mux.Handle("GET /technicians", listTechniciansHandler)
+	mux.Handle("POST /jobs", createJobHandler)
 
 	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
