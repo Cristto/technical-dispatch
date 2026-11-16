@@ -64,6 +64,48 @@ func (r *JobRepository) List(ctx context.Context, statusFilter *string) ([]domai
 	return jobs, nil
 }
 
+func (r *JobRepository) Cancel(ctx context.Context, id string) (domain.Job, error) {
+	var jobID pgtype.UUID
+	if err := jobID.Scan(id); err != nil {
+		return domain.Job{}, fmt.Errorf("%w: %v", domain.ErrInvalidJobID, err)
+	}
+
+	record, err := r.queries.CancelJob(ctx, jobID)
+	if err != nil {
+		return domain.Job{}, err
+	}
+
+	return jobFromRecord(record), nil
+}
+
+func (r *JobRepository) Start(ctx context.Context, id string) (domain.Job, error) {
+	var jobID pgtype.UUID
+	if err := jobID.Scan(id); err != nil {
+		return domain.Job{}, fmt.Errorf("%w: %v", domain.ErrInvalidJobID, err)
+	}
+
+	record, err := r.queries.StartJob(ctx, jobID)
+	if err != nil {
+		return domain.Job{}, err
+	}
+
+	return jobFromRecord(record), nil
+}
+
+func (r *JobRepository) Complete(ctx context.Context, id string) (domain.Job, error) {
+	var jobID pgtype.UUID
+	if err := jobID.Scan(id); err != nil {
+		return domain.Job{}, fmt.Errorf("%w: %v", domain.ErrInvalidJobID, err)
+	}
+
+	record, err := r.queries.CompleteJob(ctx, jobID)
+	if err != nil {
+		return domain.Job{}, err
+	}
+
+	return jobFromRecord(record), nil
+}
+
 // ScanJobID converts a string UUID into a pgtype.UUID, returning a domain error for malformed IDs.
 func ScanJobID(id string) (pgtype.UUID, error) {
 	var uuid pgtype.UUID

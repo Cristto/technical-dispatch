@@ -218,3 +218,99 @@ func writeJobError(w http.ResponseWriter, err error, internalMessage string) {
 		writeError(w, http.StatusInternalServerError, internalMessage)
 	}
 }
+
+// CancelJobHandler translates an HTTP request into a job cancellation call.
+type CancelJobHandler struct {
+	cancel *app.CancelJob
+}
+
+// NewCancelJobHandler injects the use case that performs the cancellation.
+func NewCancelJobHandler(cancel *app.CancelJob) *CancelJobHandler {
+	return &CancelJobHandler{cancel: cancel}
+}
+
+func (h *CancelJobHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", http.MethodDelete)
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "job ID is required")
+		return
+	}
+
+	canceled, err := h.cancel.Execute(r.Context(), app.CancelJobInput{ID: id})
+	if err != nil {
+		writeJobError(w, err, "could not cancel job")
+		return
+	}
+
+	writeGetJobResponse(w, http.StatusOK, canceled)
+}
+
+// StartJobHandler translates an HTTP request into a job start call.
+type StartJobHandler struct {
+	start *app.StartJob
+}
+
+// NewStartJobHandler injects the use case that performs the start transition.
+func NewStartJobHandler(start *app.StartJob) *StartJobHandler {
+	return &StartJobHandler{start: start}
+}
+
+func (h *StartJobHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		w.Header().Set("Allow", http.MethodPatch)
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "job ID is required")
+		return
+	}
+
+	started, err := h.start.Execute(r.Context(), app.StartJobInput{ID: id})
+	if err != nil {
+		writeJobError(w, err, "could not start job")
+		return
+	}
+
+	writeGetJobResponse(w, http.StatusOK, started)
+}
+
+// CompleteJobHandler translates an HTTP request into a job completion call.
+type CompleteJobHandler struct {
+	complete *app.CompleteJob
+}
+
+// NewCompleteJobHandler injects the use case that performs the completion transition.
+func NewCompleteJobHandler(complete *app.CompleteJob) *CompleteJobHandler {
+	return &CompleteJobHandler{complete: complete}
+}
+
+func (h *CompleteJobHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		w.Header().Set("Allow", http.MethodPatch)
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "job ID is required")
+		return
+	}
+
+	completed, err := h.complete.Execute(r.Context(), app.CompleteJobInput{ID: id})
+	if err != nil {
+		writeJobError(w, err, "could not complete job")
+		return
+	}
+
+	writeGetJobResponse(w, http.StatusOK, completed)
+}

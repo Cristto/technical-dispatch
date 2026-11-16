@@ -12,4 +12,7 @@ type JobRepository interface {
 	Create(ctx context.Context, job domain.Job) (domain.Job, error)
 	Get(ctx context.Context, id string) (domain.Job, error)
 	List(ctx context.Context, statusFilter *string) ([]domain.Job, error)
+	Cancel(ctx context.Context, id string) (domain.Job, error)
+	Start(ctx context.Context, id string) (domain.Job, error)
+	Complete(ctx context.Context, id string) (domain.Job, error)
 }

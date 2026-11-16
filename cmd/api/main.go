@@ -67,6 +67,9 @@ func run() error {
 	createJob := appjob.NewCreateJob(postgresadapter.NewJobRepository(queries))
 	getJob := appjob.NewGetJob(postgresadapter.NewJobRepository(queries))
 	listJobs := appjob.NewListJobs(postgresadapter.NewJobRepository(queries))
+	cancelJob := appjob.NewCancelJob(postgresadapter.NewJobRepository(queries))
+	startJob := appjob.NewStartJob(postgresadapter.NewJobRepository(queries))
+	completeJob := appjob.NewCompleteJob(postgresadapter.NewJobRepository(queries))
 	registerHandler := httpadapter.NewRegisterTechnicianHandler(registerTechnician)
 	updateLocationHandler := httpadapter.NewUpdateTechnicianLocationHandler(updateTechnicianLocation)
 	updateAvailabilityHandler := httpadapter.NewUpdateTechnicianAvailabilityHandler(updateTechnicianAvailability)
@@ -74,6 +77,9 @@ func run() error {
 	createJobHandler := httpadapter.NewCreateJobHandler(createJob)
 	getJobHandler := httpadapter.NewGetJobHandler(getJob)
 	listJobsHandler := httpadapter.NewListJobsHandler(listJobs)
+	cancelJobHandler := httpadapter.NewCancelJobHandler(cancelJob)
+	startJobHandler := httpadapter.NewStartJobHandler(startJob)
+	completeJobHandler := httpadapter.NewCompleteJobHandler(completeJob)
 	mux := http.NewServeMux()
 	mux.Handle("POST /technicians", registerHandler)
 	mux.Handle("PUT /technicians/{id}/location", updateLocationHandler)
@@ -82,6 +88,9 @@ func run() error {
 	mux.Handle("POST /jobs", createJobHandler)
 	mux.Handle("GET /jobs/{id}", getJobHandler)
 	mux.Handle("GET /jobs", listJobsHandler)
+	mux.Handle("DELETE /jobs/{id}", cancelJobHandler)
+	mux.Handle("PATCH /jobs/{id}/start", startJobHandler)
+	mux.Handle("PATCH /jobs/{id}/complete", completeJobHandler)
 
 	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 

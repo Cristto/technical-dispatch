@@ -11,6 +11,62 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const cancelJob = `-- name: CancelJob :one
+UPDATE jobs
+SET status = 'CANCELLED',
+    cancelled_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1
+  AND status IN ('PENDING', 'ASSIGNED', 'IN_PROGRESS')
+RETURNING id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+`
+
+func (q *Queries) CancelJob(ctx context.Context, id pgtype.UUID) (Job, error) {
+	row := q.db.QueryRow(ctx, cancelJob, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.Latitude,
+		&i.Longitude,
+		&i.RequiredTechnicians,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
+const completeJob = `-- name: CompleteJob :one
+UPDATE jobs
+SET status = 'COMPLETED',
+    completed_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1
+  AND status = 'IN_PROGRESS'
+RETURNING id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+`
+
+func (q *Queries) CompleteJob(ctx context.Context, id pgtype.UUID) (Job, error) {
+	row := q.db.QueryRow(ctx, completeJob, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.Latitude,
+		&i.Longitude,
+		&i.RequiredTechnicians,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
 const createJob = `-- name: CreateJob :one
 INSERT INTO jobs (latitude, longitude, required_technicians, status)
 VALUES ($1, $2, $3, 'PENDING')
@@ -101,4 +157,32 @@ func (q *Queries) ListJobs(ctx context.Context, dollar_1 string) ([]Job, error) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const startJob = `-- name: StartJob :one
+UPDATE jobs
+SET status = 'IN_PROGRESS',
+    started_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1
+  AND status = 'ASSIGNED'
+RETURNING id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+`
+
+func (q *Queries) StartJob(ctx context.Context, id pgtype.UUID) (Job, error) {
+	row := q.db.QueryRow(ctx, startJob, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.Latitude,
+		&i.Longitude,
+		&i.RequiredTechnicians,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.CancelledAt,
+	)
+	return i, err
 }
