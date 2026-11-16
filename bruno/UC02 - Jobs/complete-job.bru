@@ -1,0 +1,11 @@
+meta {
+  name: Complete Job
+  type: http
+  seq: 6
+}
+
+url: {{url}}/jobs/{{job_id}}/complete
+method: PATCH
+headers {
+  Content-Type: application/json
+}
