@@ -1,0 +1,11 @@
+meta {
+  name: Start Job
+  type: http
+  seq: 5
+}
+
+url: {{url}}/jobs/{{job_id}}/start
+method: PATCH
+headers {
+  Content-Type: application/json
+}
