@@ -8,6 +8,28 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Assignment struct {
+	ID            pgtype.UUID
+	JobID         pgtype.UUID
+	TechnicianID  pgtype.UUID
+	AssignedAt    pgtype.Timestamptz
+	ReleasedAt    pgtype.Timestamptz
+	ReleaseReason pgtype.Text
+}
+
+type Job struct {
+	ID                  pgtype.UUID
+	Latitude            float64
+	Longitude           float64
+	RequiredTechnicians int32
+	Status              string
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+	StartedAt           pgtype.Timestamptz
+	CompletedAt         pgtype.Timestamptz
+	CancelledAt         pgtype.Timestamptz
+}
+
 type Technician struct {
 	ID            pgtype.UUID
 	Name          string

@@ -99,6 +99,7 @@ type UpdateTechnicianAvailabilityParams struct {
 	ID            pgtype.UUID
 }
 
+// Keep BUSY unchanged: availability controls future assignments and must not alter active work.
 func (q *Queries) UpdateTechnicianAvailability(ctx context.Context, arg UpdateTechnicianAvailabilityParams) (Technician, error) {
 	row := q.db.QueryRow(ctx, updateTechnicianAvailability, arg.AcceptingJobs, arg.ID)
 	var i Technician
