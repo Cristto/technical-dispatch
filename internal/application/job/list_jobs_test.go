@@ -27,6 +27,18 @@ func (s *listJobsRepositoryStub) List(_ context.Context, statusFilter *string) (
 	return s.jobs, nil
 }
 
+func (*listJobsRepositoryStub) Cancel(_ context.Context, _ string) (domain.Job, error) {
+	return domain.Job{}, nil
+}
+
+func (*listJobsRepositoryStub) Start(_ context.Context, _ string) (domain.Job, error) {
+	return domain.Job{}, nil
+}
+
+func (*listJobsRepositoryStub) Complete(_ context.Context, _ string) (domain.Job, error) {
+	return domain.Job{}, nil
+}
+
 func TestListJobsExecutePassesOptionalFilter(t *testing.T) {
 	status := domain.StatusPending
 	repository := &listJobsRepositoryStub{

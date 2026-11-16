@@ -32,6 +32,18 @@ func (*jobRepositoryStub) List(_ context.Context, _ *string) ([]domain.Job, erro
 	return nil, nil
 }
 
+func (*jobRepositoryStub) Cancel(_ context.Context, _ string) (domain.Job, error) {
+	return domain.Job{}, nil
+}
+
+func (*jobRepositoryStub) Start(_ context.Context, _ string) (domain.Job, error) {
+	return domain.Job{}, nil
+}
+
+func (*jobRepositoryStub) Complete(_ context.Context, _ string) (domain.Job, error) {
+	return domain.Job{}, nil
+}
+
 func TestCreateJobExecutePersistsValidJob(t *testing.T) {
 	repository := &jobRepositoryStub{}
 	useCase := NewCreateJob(repository)

@@ -28,6 +28,18 @@ func (*getJobRepositoryStub) List(_ context.Context, _ *string) ([]domain.Job, e
 	return nil, nil
 }
 
+func (*getJobRepositoryStub) Cancel(_ context.Context, _ string) (domain.Job, error) {
+	return domain.Job{}, nil
+}
+
+func (*getJobRepositoryStub) Start(_ context.Context, _ string) (domain.Job, error) {
+	return domain.Job{}, nil
+}
+
+func (*getJobRepositoryStub) Complete(_ context.Context, _ string) (domain.Job, error) {
+	return domain.Job{}, nil
+}
+
 func TestGetJobExecuteReturnsJob(t *testing.T) {
 	repository := &getJobRepositoryStub{
 		job: domain.Job{ID: "tech-1", Status: domain.StatusPending},
