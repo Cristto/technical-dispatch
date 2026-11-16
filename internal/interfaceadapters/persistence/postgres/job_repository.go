@@ -2,10 +2,12 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	domain "github.com/Cristto/technical-dispatch/internal/domain/job"
 	db "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres/generated"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -40,6 +42,9 @@ func (r *JobRepository) Get(ctx context.Context, id string) (domain.Job, error) 
 
 	record, err := r.queries.GetJob(ctx, jobID)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Job{}, domain.ErrJobNotFound
+		}
 		return domain.Job{}, err
 	}
 
@@ -72,6 +77,9 @@ func (r *JobRepository) Cancel(ctx context.Context, id string) (domain.Job, erro
 
 	record, err := r.queries.CancelJob(ctx, jobID)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Job{}, domain.ErrJobNotFound
+		}
 		return domain.Job{}, err
 	}
 
@@ -86,6 +94,9 @@ func (r *JobRepository) Start(ctx context.Context, id string) (domain.Job, error
 
 	record, err := r.queries.StartJob(ctx, jobID)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Job{}, domain.ErrJobNotFound
+		}
 		return domain.Job{}, err
 	}
 
@@ -100,6 +111,9 @@ func (r *JobRepository) Complete(ctx context.Context, id string) (domain.Job, er
 
 	record, err := r.queries.CompleteJob(ctx, jobID)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Job{}, domain.ErrJobNotFound
+		}
 		return domain.Job{}, err
 	}
 
