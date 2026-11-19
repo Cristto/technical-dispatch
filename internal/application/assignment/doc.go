@@ -1,2 +1,2 @@
-// Package assignment implements dispatch, assignment, retry, and reassignment use cases.
+// Package assignment implements transactional technician assignment use cases.
 package assignment

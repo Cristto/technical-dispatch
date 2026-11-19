@@ -40,3 +40,46 @@ SET status = 'COMPLETED',
 WHERE id = $1
   AND status = 'IN_PROGRESS'
 RETURNING id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at;
+
+-- name: LockJobForAssignment :one
+SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+FROM jobs
+WHERE id = sqlc.arg(job_id)
+FOR UPDATE;
+
+-- name: LockEligibleTechniciansForJob :many
+SELECT t.id
+FROM technicians AS t
+WHERE t.status = 'AVAILABLE'
+  AND t.accepting_jobs = TRUE
+ORDER BY
+  2 * ASIN(SQRT(LEAST(
+    1::double precision,
+    POWER(SIN(RADIANS(t.latitude - sqlc.arg(latitude)) / 2), 2)
+      + COS(RADIANS(sqlc.arg(latitude)))
+      * COS(RADIANS(t.latitude))
+      * POWER(SIN(RADIANS(t.longitude - sqlc.arg(longitude)) / 2), 2)
+  ))) ASC,
+  t.id ASC
+LIMIT sqlc.arg(required_technicians)
+FOR UPDATE OF t SKIP LOCKED;
+
+-- name: CreateAssignment :exec
+INSERT INTO assignments (job_id, technician_id)
+VALUES (sqlc.arg(job_id), sqlc.arg(technician_id));
+
+-- name: MarkTechnicianBusy :execrows
+UPDATE technicians
+SET status = 'BUSY',
+    updated_at = NOW()
+WHERE id = sqlc.arg(technician_id)
+  AND status = 'AVAILABLE'
+  AND accepting_jobs = TRUE;
+
+-- name: MarkJobAssigned :one
+UPDATE jobs
+SET status = 'ASSIGNED',
+    updated_at = NOW()
+WHERE id = sqlc.arg(job_id)
+  AND status = 'PENDING'
+RETURNING id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at;

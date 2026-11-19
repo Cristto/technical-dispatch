@@ -1,0 +1,12 @@
+package assignment
+
+import (
+	"context"
+
+	jobdomain "github.com/Cristto/technical-dispatch/internal/domain/job"
+)
+
+// AssignmentRepository owns the atomic job and technician reservation operation.
+type AssignmentRepository interface {
+	AssignTechnicians(ctx context.Context, jobID string) (jobdomain.Job, error)
+}

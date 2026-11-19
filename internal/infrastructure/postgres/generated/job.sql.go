@@ -67,6 +67,21 @@ func (q *Queries) CompleteJob(ctx context.Context, id pgtype.UUID) (Job, error) 
 	return i, err
 }
 
+const createAssignment = `-- name: CreateAssignment :exec
+INSERT INTO assignments (job_id, technician_id)
+VALUES ($1, $2)
+`
+
+type CreateAssignmentParams struct {
+	JobID        pgtype.UUID
+	TechnicianID pgtype.UUID
+}
+
+func (q *Queries) CreateAssignment(ctx context.Context, arg CreateAssignmentParams) error {
+	_, err := q.db.Exec(ctx, createAssignment, arg.JobID, arg.TechnicianID)
+	return err
+}
+
 const createJob = `-- name: CreateJob :one
 INSERT INTO jobs (latitude, longitude, required_technicians, status)
 VALUES ($1, $2, $3, 'PENDING')
@@ -157,6 +172,119 @@ func (q *Queries) ListJobs(ctx context.Context, dollar_1 string) ([]Job, error) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockEligibleTechniciansForJob = `-- name: LockEligibleTechniciansForJob :many
+SELECT t.id
+FROM technicians AS t
+WHERE t.status = 'AVAILABLE'
+  AND t.accepting_jobs = TRUE
+ORDER BY
+  2 * ASIN(SQRT(LEAST(
+    1::double precision,
+    POWER(SIN(RADIANS(t.latitude - $1) / 2), 2)
+      + COS(RADIANS($1))
+      * COS(RADIANS(t.latitude))
+      * POWER(SIN(RADIANS(t.longitude - $2) / 2), 2)
+  ))) ASC,
+  t.id ASC
+LIMIT $3
+FOR UPDATE OF t SKIP LOCKED
+`
+
+type LockEligibleTechniciansForJobParams struct {
+	Latitude            float64
+	Longitude           float64
+	RequiredTechnicians int32
+}
+
+func (q *Queries) LockEligibleTechniciansForJob(ctx context.Context, arg LockEligibleTechniciansForJobParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockEligibleTechniciansForJob, arg.Latitude, arg.Longitude, arg.RequiredTechnicians)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockJobForAssignment = `-- name: LockJobForAssignment :one
+SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+FROM jobs
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockJobForAssignment(ctx context.Context, jobID pgtype.UUID) (Job, error) {
+	row := q.db.QueryRow(ctx, lockJobForAssignment, jobID)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.Latitude,
+		&i.Longitude,
+		&i.RequiredTechnicians,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
+const markJobAssigned = `-- name: MarkJobAssigned :one
+UPDATE jobs
+SET status = 'ASSIGNED',
+    updated_at = NOW()
+WHERE id = $1
+  AND status = 'PENDING'
+RETURNING id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+`
+
+func (q *Queries) MarkJobAssigned(ctx context.Context, jobID pgtype.UUID) (Job, error) {
+	row := q.db.QueryRow(ctx, markJobAssigned, jobID)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.Latitude,
+		&i.Longitude,
+		&i.RequiredTechnicians,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
+const markTechnicianBusy = `-- name: MarkTechnicianBusy :execrows
+UPDATE technicians
+SET status = 'BUSY',
+    updated_at = NOW()
+WHERE id = $1
+  AND status = 'AVAILABLE'
+  AND accepting_jobs = TRUE
+`
+
+func (q *Queries) MarkTechnicianBusy(ctx context.Context, technicianID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, markTechnicianBusy, technicianID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const startJob = `-- name: StartJob :one
