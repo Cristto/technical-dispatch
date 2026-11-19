@@ -45,14 +45,37 @@ WHERE id = $1
   AND status = 'ASSIGNED'
 RETURNING id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at;
 
+-- Completion is composed from these queries inside one repository transaction:
+-- lock and validate the job, mark it completed, then release its active reservations.
+-- name: LockJobForCompletion :one
+SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+FROM jobs
+WHERE id = sqlc.arg(job_id)
+FOR UPDATE;
+
 -- name: CompleteJob :one
 UPDATE jobs
 SET status = 'COMPLETED',
     completed_at = NOW(),
     updated_at = NOW()
-WHERE id = $1
+WHERE id = sqlc.arg(job_id)
   AND status = 'IN_PROGRESS'
 RETURNING id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at;
+
+-- name: ReleaseJobAssignments :many
+UPDATE assignments
+SET released_at = NOW(),
+    release_reason = 'COMPLETED'
+WHERE job_id = sqlc.arg(job_id)
+  AND released_at IS NULL
+RETURNING technician_id;
+
+-- name: ReleaseTechnicianAfterCompletion :execrows
+UPDATE technicians
+SET status = CASE WHEN accepting_jobs THEN 'AVAILABLE' ELSE 'UNAVAILABLE' END,
+    updated_at = NOW()
+WHERE id = sqlc.arg(technician_id)
+  AND status = 'BUSY';
 
 -- name: LockJobForAssignment :one
 SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at

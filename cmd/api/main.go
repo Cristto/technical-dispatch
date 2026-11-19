@@ -94,7 +94,7 @@ func run() error {
 
 	// UC03.3 uses the same job repository as UC02 and the same dispatcher as job
 	// creation. Its bounded keyset cursor rotates between scans to avoid starvation.
-	jobRepository := postgresadapter.NewJobRepository(queries)
+	jobRepository := postgresadapter.NewJobRepository(dbPool, queries)
 	recoveryInterval, recoveryBatchSize, err := config.RecoverySettings()
 	if err != nil {
 		return err
@@ -137,7 +137,8 @@ func run() error {
 	listJobs := appjob.NewListJobs(jobRepository)
 	cancelJob := appjob.NewCancelJob(jobRepository)
 	startJob := appjob.NewStartJob(jobRepository)
-	completeJob := appjob.NewCompleteJob(jobRepository)
+	// Completion releases reservations in PostgreSQL, then notifies UC03.3 after commit.
+	completeJob := appjob.NewCompleteJob(jobRepository, recoveryScheduler)
 	// Build HTTP handlers. CreateJobHandler also receives the dispatcher so it
 	// can submit a job ID after CreateJob has persisted the job.
 	registerHandler := httpadapter.NewRegisterTechnicianHandler(registerTechnician)

@@ -10,18 +10,21 @@ import (
 	db "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres/generated"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // JobRepository adapts PostgreSQL/sqlc operations to the application repository contract.
 type JobRepository struct {
+	pool    *pgxpool.Pool
 	queries *db.Queries
 }
 
 var _ apprecovery.PendingJobRepository = (*JobRepository)(nil)
 
-// NewJobRepository injects sqlc's generated query methods into the persistence adapter.
-func NewJobRepository(queries *db.Queries) *JobRepository {
-	return &JobRepository{queries: queries}
+// NewJobRepository injects the pool for transactional completion and sqlc's
+// generated methods for all job queries.
+func NewJobRepository(pool *pgxpool.Pool, queries *db.Queries) *JobRepository {
+	return &JobRepository{pool: pool, queries: queries}
 }
 
 func (r *JobRepository) Create(ctx context.Context, job domain.Job) (domain.Job, error) {
@@ -131,20 +134,63 @@ func (r *JobRepository) Start(ctx context.Context, id string) (domain.Job, error
 }
 
 func (r *JobRepository) Complete(ctx context.Context, id string) (domain.Job, error) {
-	var jobID pgtype.UUID
-	if err := jobID.Scan(id); err != nil {
-		return domain.Job{}, fmt.Errorf("%w: %v", domain.ErrInvalidJobID, err)
+	jobID, err := ScanJobID(id)
+	if err != nil {
+		return domain.Job{}, err
 	}
 
-	record, err := r.queries.CompleteJob(ctx, jobID)
+	// Complete the job and release all of its active assignments and technicians
+	// in one transaction. The row lock serializes duplicate completion requests.
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Job{}, fmt.Errorf("complete job: begin transaction: %w", err)
+	}
+	finished := false
+	defer func() {
+		if !finished {
+			_ = tx.Rollback(context.Background())
+		}
+	}()
+	queries := r.queries.WithTx(tx)
+
+	current, err := queries.LockJobForCompletion(ctx, jobID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.Job{}, domain.ErrJobNotFound
 		}
-		return domain.Job{}, err
+		return domain.Job{}, fmt.Errorf("complete job: lock job: %w", err)
+	}
+	if current.Status != domain.StatusInProgress {
+		return domain.Job{}, domain.ErrJobNotFound
 	}
 
-	return jobFromRecord(record), nil
+	completed, err := queries.CompleteJob(ctx, jobID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Job{}, domain.ErrJobNotFound
+		}
+		return domain.Job{}, fmt.Errorf("complete job: mark completed: %w", err)
+	}
+
+	technicianIDs, err := queries.ReleaseJobAssignments(ctx, jobID)
+	if err != nil {
+		return domain.Job{}, fmt.Errorf("complete job: release assignments: %w", err)
+	}
+	for _, technicianID := range technicianIDs {
+		updated, err := queries.ReleaseTechnicianAfterCompletion(ctx, technicianID)
+		if err != nil {
+			return domain.Job{}, fmt.Errorf("complete job: release technician %s: %w", technicianID.String(), err)
+		}
+		if updated != 1 {
+			return domain.Job{}, fmt.Errorf("complete job: technician %s was not busy when its assignment was released", technicianID.String())
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Job{}, fmt.Errorf("complete job: commit transaction: %w", err)
+	}
+	finished = true
+	return jobFromRecord(completed), nil
 }
 
 // ScanJobID converts a string UUID into a pgtype.UUID, returning a domain error for malformed IDs.

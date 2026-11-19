@@ -3,6 +3,7 @@ package technician
 import (
 	"context"
 
+	apprecovery "github.com/Cristto/technical-dispatch/internal/application/recovery"
 	domain "github.com/Cristto/technical-dispatch/internal/domain/technician"
 )
 
@@ -13,11 +14,11 @@ type UpdateAvailabilityInput struct {
 
 type UpdateAvailability struct {
 	repository TechnicianRepository
-	notifier   AvailabilityNotifier
+	notifier   apprecovery.PendingJobNotifier
 }
 
 // NewUpdateAvailability injects the repository and an optional recovery notifier.
-func NewUpdateAvailability(repository TechnicianRepository, notifier AvailabilityNotifier) *UpdateAvailability {
+func NewUpdateAvailability(repository TechnicianRepository, notifier apprecovery.PendingJobNotifier) *UpdateAvailability {
 	return &UpdateAvailability{repository: repository, notifier: notifier}
 }
 
@@ -31,7 +32,7 @@ func (uc *UpdateAvailability) Execute(ctx context.Context, id string, input Upda
 	if input.AcceptingJobs && updated.Status == domain.StatusAvailable && uc.notifier != nil {
 		// Busy technicians are not eligible yet, so only an AVAILABLE technician
 		// who accepts work triggers a pending-job scan.
-		uc.notifier.NotifyAvailabilityChange()
+		uc.notifier.NotifyPendingJobs()
 	}
 	return updated, nil
 }

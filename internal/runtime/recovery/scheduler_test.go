@@ -109,7 +109,7 @@ func TestSchedulerAvailabilityNotificationTriggersRecovery(t *testing.T) {
 		t.Fatalf("Start() error = %v", err)
 	}
 	waitForScan(t, recoverer.calls)
-	scheduler.NotifyAvailabilityChange()
+	scheduler.NotifyPendingJobs()
 	waitForScan(t, recoverer.calls)
 	if got := recoverer.count.Load(); got != 2 {
 		t.Fatalf("scan count = %d, want startup and notification scans", got)
@@ -133,7 +133,7 @@ func TestSchedulerCoalescesNotificationsAndNeverOverlapsScans(t *testing.T) {
 	waitForScan(t, recoverer.calls)
 	<-recoverer.entered
 	for i := 0; i < 20; i++ {
-		scheduler.NotifyAvailabilityChange()
+		scheduler.NotifyPendingJobs()
 	}
 	close(release)
 	waitForScan(t, recoverer.calls)

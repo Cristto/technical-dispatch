@@ -49,8 +49,8 @@ WHERE id = $1
 RETURNING id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
 `
 
-func (q *Queries) CompleteJob(ctx context.Context, id pgtype.UUID) (Job, error) {
-	row := q.db.QueryRow(ctx, completeJob, id)
+func (q *Queries) CompleteJob(ctx context.Context, jobID pgtype.UUID) (Job, error) {
+	row := q.db.QueryRow(ctx, completeJob, jobID)
 	var i Job
 	err := row.Scan(
 		&i.ID,
@@ -193,6 +193,8 @@ type ListPendingJobsAfterCursorParams struct {
 	BatchSize       int32
 }
 
+// Return one bounded page of pending jobs. The tuple cursor matches the stable
+// ordering, letting UC03.3 rotate across old pending rows without changing job state.
 func (q *Queries) ListPendingJobsAfterCursor(ctx context.Context, arg ListPendingJobsAfterCursorParams) ([]Job, error) {
 	rows, err := q.db.Query(ctx, listPendingJobsAfterCursor,
 		arg.HasCursor,
@@ -298,6 +300,33 @@ func (q *Queries) LockJobForAssignment(ctx context.Context, jobID pgtype.UUID) (
 	return i, err
 }
 
+const lockJobForCompletion = `-- name: LockJobForCompletion :one
+SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+FROM jobs
+WHERE id = $1
+FOR UPDATE
+`
+
+// Completion is composed from these queries inside one repository transaction:
+// lock and validate the job, mark it completed, then release its active reservations.
+func (q *Queries) LockJobForCompletion(ctx context.Context, jobID pgtype.UUID) (Job, error) {
+	row := q.db.QueryRow(ctx, lockJobForCompletion, jobID)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.Latitude,
+		&i.Longitude,
+		&i.RequiredTechnicians,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
 const markJobAssigned = `-- name: MarkJobAssigned :one
 UPDATE jobs
 SET status = 'ASSIGNED',
@@ -336,6 +365,51 @@ WHERE id = $1
 
 func (q *Queries) MarkTechnicianBusy(ctx context.Context, technicianID pgtype.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, markTechnicianBusy, technicianID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseJobAssignments = `-- name: ReleaseJobAssignments :many
+UPDATE assignments
+SET released_at = NOW(),
+    release_reason = 'COMPLETED'
+WHERE job_id = $1
+  AND released_at IS NULL
+RETURNING technician_id
+`
+
+func (q *Queries) ReleaseJobAssignments(ctx context.Context, jobID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, releaseJobAssignments, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var technician_id pgtype.UUID
+		if err := rows.Scan(&technician_id); err != nil {
+			return nil, err
+		}
+		items = append(items, technician_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const releaseTechnicianAfterCompletion = `-- name: ReleaseTechnicianAfterCompletion :execrows
+UPDATE technicians
+SET status = CASE WHEN accepting_jobs THEN 'AVAILABLE' ELSE 'UNAVAILABLE' END,
+    updated_at = NOW()
+WHERE id = $1
+  AND status = 'BUSY'
+`
+
+func (q *Queries) ReleaseTechnicianAfterCompletion(ctx context.Context, technicianID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseTechnicianAfterCompletion, technicianID)
 	if err != nil {
 		return 0, err
 	}

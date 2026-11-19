@@ -10,7 +10,6 @@ import (
 	"time"
 
 	apprecovery "github.com/Cristto/technical-dispatch/internal/application/recovery"
-	apptechnician "github.com/Cristto/technical-dispatch/internal/application/technician"
 )
 
 // DefaultInterval is the periodic fallback cadence when no notification arrives.
@@ -50,7 +49,7 @@ type Scheduler struct {
 	done chan struct{}
 }
 
-var _ apptechnician.AvailabilityNotifier = (*Scheduler)(nil)
+var _ apprecovery.PendingJobNotifier = (*Scheduler)(nil)
 
 // NewScheduler validates the recoverer and ticker interval without starting work.
 func NewScheduler(recoverer PendingJobRecoverer, config Config, logger *slog.Logger) (*Scheduler, error) {
@@ -91,9 +90,9 @@ func (s *Scheduler) Start(ctx context.Context) error {
 	return nil
 }
 
-// NotifyAvailabilityChange requests a scan. A one-slot channel coalesces a
-// burst of availability changes while a scan is queued or already running.
-func (s *Scheduler) NotifyAvailabilityChange() {
+// NotifyPendingJobs requests a scan. A one-slot channel coalesces a burst of
+// availability or completion events while a scan is queued or running.
+func (s *Scheduler) NotifyPendingJobs() {
 	s.mu.Lock()
 	active := s.started && !s.stopped
 	s.mu.Unlock()

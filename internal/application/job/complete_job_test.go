@@ -44,7 +44,7 @@ func TestCompleteJobExecuteReturnsCompletedJob(t *testing.T) {
 	repository := &completeJobRepositoryStub{
 		job: domain.Job{ID: "job-1", Status: domain.StatusCompleted},
 	}
-	useCase := NewCompleteJob(repository)
+	useCase := NewCompleteJob(repository, nil)
 
 	got, err := useCase.Execute(context.Background(), CompleteJobInput{ID: "job-1"})
 	if err != nil {
@@ -60,7 +60,7 @@ func TestCompleteJobExecuteReturnsCompletedJob(t *testing.T) {
 
 func TestCompleteJobExecuteRejectsEmptyID(t *testing.T) {
 	repository := &completeJobRepositoryStub{}
-	useCase := NewCompleteJob(repository)
+	useCase := NewCompleteJob(repository, nil)
 
 	_, err := useCase.Execute(context.Background(), CompleteJobInput{ID: ""})
 	if !errors.Is(err, domain.ErrInvalidJobID) {

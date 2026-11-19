@@ -122,7 +122,7 @@ func newAssignmentIntegrationFixture(t *testing.T) *assignmentIntegrationFixture
 
 	queries := db.New(pool)
 	technicianRepository := NewTechnicianRepository(queries)
-	jobRepository := NewJobRepository(queries)
+	jobRepository := NewJobRepository(pool, queries)
 	assignmentRepository := NewAssignmentRepository(pool, queries)
 
 	return &assignmentIntegrationFixture{

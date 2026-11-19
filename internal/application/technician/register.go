@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	apprecovery "github.com/Cristto/technical-dispatch/internal/application/recovery"
 	domain "github.com/Cristto/technical-dispatch/internal/domain/technician"
 )
 
@@ -17,11 +18,11 @@ type RegisterTechnicianInput struct {
 // RegisterTechnician applies the registration rules before persisting a technician.
 type RegisterTechnician struct {
 	repository TechnicianRepository
-	notifier   AvailabilityNotifier
+	notifier   apprecovery.PendingJobNotifier
 }
 
 // NewRegisterTechnician injects the repository and an optional recovery notifier.
-func NewRegisterTechnician(repository TechnicianRepository, notifier AvailabilityNotifier) *RegisterTechnician {
+func NewRegisterTechnician(repository TechnicianRepository, notifier apprecovery.PendingJobNotifier) *RegisterTechnician {
 	return &RegisterTechnician{repository: repository, notifier: notifier}
 }
 
@@ -45,7 +46,7 @@ func (uc *RegisterTechnician) Execute(ctx context.Context, input RegisterTechnic
 		return domain.Technician{}, err
 	}
 	if uc.notifier != nil {
-		uc.notifier.NotifyAvailabilityChange()
+		uc.notifier.NotifyPendingJobs()
 	}
 	return registered, nil
 }

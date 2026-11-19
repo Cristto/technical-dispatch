@@ -15,7 +15,7 @@ type availabilityNotificationStub struct {
 	onNotify func()
 }
 
-func (s *availabilityNotificationStub) NotifyAvailabilityChange() {
+func (s *availabilityNotificationStub) NotifyPendingJobs() {
 	s.calls++
 	if s.onNotify != nil {
 		s.onNotify()
