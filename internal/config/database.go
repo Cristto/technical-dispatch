@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -17,6 +18,30 @@ func DatabaseURL() (string, error) {
 // back to the project .env file.
 func KafkaBrokers() (string, error) {
 	return valueFromEnvOrDotEnv("KAFKA_BROKERS")
+}
+
+func DispatcherSettings() (workers, queueSize int, err error) {
+	workers, err = positiveIntFromEnv("DISPATCHER_WORKERS", 4)
+	if err != nil {
+		return 0, 0, err
+	}
+	queueSize, err = positiveIntFromEnv("DISPATCHER_QUEUE_SIZE", 100)
+	if err != nil {
+		return 0, 0, err
+	}
+	return workers, queueSize, nil
+}
+
+func positiveIntFromEnv(name string, fallback int) (int, error) {
+	value := strings.TrimSpace(os.Getenv(name))
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed < 1 {
+		return 0, fmt.Errorf("config: %s must be a positive integer", name)
+	}
+	return parsed, nil
 }
 
 func valueFromEnvOrDotEnv(name string) (string, error) {

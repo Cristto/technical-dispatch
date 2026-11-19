@@ -1,9 +1,11 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -13,12 +15,17 @@ import (
 
 // CreateJobHandler translates an HTTP request into an application call.
 type CreateJobHandler struct {
-	create *app.CreateJob
+	create     *app.CreateJob
+	dispatcher interface {
+		Submit(context.Context, string) error
+	}
 }
 
 // NewCreateJobHandler receives the concrete use case because controllers call application behavior directly.
-func NewCreateJobHandler(create *app.CreateJob) *CreateJobHandler {
-	return &CreateJobHandler{create: create}
+func NewCreateJobHandler(create *app.CreateJob, dispatcher interface {
+	Submit(context.Context, string) error
+}) *CreateJobHandler {
+	return &CreateJobHandler{create: create, dispatcher: dispatcher}
 }
 
 type createJobRequest struct {
@@ -69,6 +76,11 @@ func (h *CreateJobHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJobError(w, err, "could not create job")
 		return
+	}
+	if h.dispatcher != nil {
+		if err := h.dispatcher.Submit(r.Context(), created.ID); err != nil {
+			slog.Warn("job was persisted but not submitted to dispatcher", "job_id", created.ID, "error", err)
+		}
 	}
 
 	writeJobResponse(w, http.StatusCreated, created)

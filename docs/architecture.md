@@ -34,3 +34,11 @@ The same PostgreSQL repository instance is shared by all technician use cases. K
 transport DTOs, persistence records, and domain entities separate. Transactional job
 assignment should have its own application repository contract so atomicity and
 concurrency requirements stay explicit.
+
+The runtime dispatcher is started by `cmd/api` and injected into the job creation
+controller as a submission port. After `CreateJob.Execute` commits the pending job,
+the controller submits its ID to the bounded in-memory queue. A full or stopped queue
+is logged; the HTTP response still reflects the successfully persisted job. Enqueueing
+is transient and does not promise execution. UC03.3 owns pending-job recovery. Configure
+the pool with `DISPATCHER_WORKERS` (default `4`) and `DISPATCHER_QUEUE_SIZE` (default
+`100`); both values must be positive integers.

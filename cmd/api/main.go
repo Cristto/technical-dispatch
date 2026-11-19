@@ -5,19 +5,22 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
 
-	apptechnician "github.com/Cristto/technical-dispatch/internal/application/technician"
+	appassignment "github.com/Cristto/technical-dispatch/internal/application/assignment"
 	appjob "github.com/Cristto/technical-dispatch/internal/application/job"
+	apptechnician "github.com/Cristto/technical-dispatch/internal/application/technician"
 	"github.com/Cristto/technical-dispatch/internal/config"
 	kafkaconn "github.com/Cristto/technical-dispatch/internal/infrastructure/kafka"
 	postgresconn "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres"
 	sqlcdb "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres/generated"
 	httpadapter "github.com/Cristto/technical-dispatch/internal/interfaceadapters/controller/http"
 	postgresadapter "github.com/Cristto/technical-dispatch/internal/interfaceadapters/persistence/postgres"
+	"github.com/Cristto/technical-dispatch/internal/runtime/dispatcher"
 )
 
 // main is the entry point of the application. It runs the run function and exits
@@ -28,15 +31,15 @@ func main() {
 	}
 }
 
-// run establishes connections to PostgreSQL and Kafka, then waits indefinitely
-// until it receives a termination signal (SIGINT or SIGTERM). It returns an
-// error if any step fails or if the context is cancelled for an unexpected reason.
+// run builds the application's dependencies, starts the dispatcher and HTTP
+// server, then waits for an operating-system termination signal or server error.
 func run() error {
-	// Create a context that listens for interrupt signals (Ctrl+C or kill signal)
+	// This context ends when the process receives Ctrl+C or SIGTERM. It controls
+	// connection setup and the HTTP server lifecycle.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// Load configuration values from environment variables
+	// Read the connection settings before initializing infrastructure.
 	databaseURL, err := config.DatabaseURL()
 	if err != nil {
 		return err
@@ -46,19 +49,48 @@ func run() error {
 		return err
 	}
 
-	// Create a context with timeout for connection establishment
+	// Bound startup time so connecting to an unavailable dependency cannot hang
+	// application startup indefinitely.
 	connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	// Establish database connection with timeout. The defer ensures the connection
-	// will be closed when run() returns, regardless of success or failure.
+	// Connect to PostgreSQL. Its pool is closed when run returns, after the
+	// dispatcher has had a chance to finish queued work during shutdown.
 	dbPool, err := postgresconn.Connect(connectCtx, databaseURL)
 	if err != nil {
 		return err
 	}
 	defer dbPool.Close()
 
+	// sqlc queries and repositories adapt PostgreSQL operations to application
+	// contracts. UC03.1 uses this pool to execute its assignment transaction.
 	queries := sqlcdb.New(dbPool)
+	assignmentRepository := postgresadapter.NewAssignmentRepository(dbPool, queries)
+	assignTechnicians := appassignment.NewAssignTechnicians(assignmentRepository)
+	// Build UC03.2 around the existing UC03.1 use case. The worker count limits
+	// concurrent assignments; queue size bounds waiting job IDs in memory.
+	workerCount, queueSize, err := config.DispatcherSettings()
+	if err != nil {
+		return err
+	}
+	jobDispatcher, err := dispatcher.New(assignTechnicians, dispatcher.Config{Workers: workerCount, QueueSize: queueSize}, slog.Default())
+	if err != nil {
+		return err
+	}
+	if err := jobDispatcher.Start(context.Background()); err != nil {
+		return err
+	}
+	// Stop accepting jobs and drain queued work before the deferred PostgreSQL
+	// pool close runs.
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := jobDispatcher.Shutdown(shutdownCtx); err != nil {
+			log.Printf("dispatcher shutdown: %v", err)
+		}
+	}()
+	// Construct application use cases with their repository dependencies. The
+	// HTTP layer calls these use cases and does not perform SQL operations itself.
 	technicianRepository := postgresadapter.NewTechnicianRepository(queries)
 	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository)
 	updateTechnicianLocation := apptechnician.NewUpdateLocation(technicianRepository)
@@ -70,16 +102,20 @@ func run() error {
 	cancelJob := appjob.NewCancelJob(postgresadapter.NewJobRepository(queries))
 	startJob := appjob.NewStartJob(postgresadapter.NewJobRepository(queries))
 	completeJob := appjob.NewCompleteJob(postgresadapter.NewJobRepository(queries))
+	// Build HTTP handlers. CreateJobHandler also receives the dispatcher so it
+	// can submit a job ID after CreateJob has persisted the job.
 	registerHandler := httpadapter.NewRegisterTechnicianHandler(registerTechnician)
 	updateLocationHandler := httpadapter.NewUpdateTechnicianLocationHandler(updateTechnicianLocation)
 	updateAvailabilityHandler := httpadapter.NewUpdateTechnicianAvailabilityHandler(updateTechnicianAvailability)
 	listTechniciansHandler := httpadapter.NewListTechniciansHandler(listTechnicians)
-	createJobHandler := httpadapter.NewCreateJobHandler(createJob)
+	createJobHandler := httpadapter.NewCreateJobHandler(createJob, jobDispatcher)
 	getJobHandler := httpadapter.NewGetJobHandler(getJob)
 	listJobsHandler := httpadapter.NewListJobsHandler(listJobs)
 	cancelJobHandler := httpadapter.NewCancelJobHandler(cancelJob)
 	startJobHandler := httpadapter.NewStartJobHandler(startJob)
 	completeJobHandler := httpadapter.NewCompleteJobHandler(completeJob)
+	// Map each HTTP method and path to its handler. POST /jobs persists a pending
+	// job and then submits its ID for asynchronous assignment.
 	mux := http.NewServeMux()
 	mux.Handle("POST /technicians", registerHandler)
 	mux.Handle("PUT /technicians/{id}/location", updateLocationHandler)
@@ -92,16 +128,20 @@ func run() error {
 	mux.Handle("PATCH /jobs/{id}/start", startJobHandler)
 	mux.Handle("PATCH /jobs/{id}/complete", completeJobHandler)
 
+	// ReadHeaderTimeout limits how long a client can take to send request headers.
 	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
-	// Establish Kafka connection with timeout. Similar to the database connection,
-	// this will be closed automatically on function exit.
+	// Establish the Kafka connection used by event processing. It is closed
+	// automatically when run returns.
 	kafkaConn, err := kafkaconn.Connect(connectCtx, kafkaBrokers)
 	if err != nil {
 		return err
 	}
 	defer kafkaConn.Close()
 
+	// ListenAndServe runs in a goroutine so run can also wait for the termination
+	// signal. The buffered channel lets the goroutine report its result without
+	// blocking if run has already moved on to shutdown.
 	serverErrors := make(chan error, 1)
 	go func() {
 		serverErrors <- server.ListenAndServe()
@@ -109,6 +149,7 @@ func run() error {
 
 	log.Println("HTTP server listening on :8080; PostgreSQL and Kafka connections established")
 
+	// Keep serving until shutdown is requested or the HTTP server exits on error.
 	select {
 	case <-ctx.Done():
 	case err := <-serverErrors:
@@ -117,6 +158,7 @@ func run() error {
 		}
 	}
 
+	// Stop accepting new HTTP requests and wait briefly for in-flight requests.
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
