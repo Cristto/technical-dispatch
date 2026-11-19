@@ -174,6 +174,61 @@ func (q *Queries) ListJobs(ctx context.Context, dollar_1 string) ([]Job, error) 
 	return items, nil
 }
 
+const listPendingJobsAfterCursor = `-- name: ListPendingJobsAfterCursor :many
+SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+FROM jobs
+WHERE status = 'PENDING'
+  AND (
+    NOT $1::boolean
+    OR (created_at, id) > ($2::timestamptz, $3::uuid)
+  )
+ORDER BY created_at ASC, id ASC
+LIMIT $4::integer
+`
+
+type ListPendingJobsAfterCursorParams struct {
+	HasCursor       bool
+	CursorCreatedAt pgtype.Timestamptz
+	CursorID        pgtype.UUID
+	BatchSize       int32
+}
+
+func (q *Queries) ListPendingJobsAfterCursor(ctx context.Context, arg ListPendingJobsAfterCursorParams) ([]Job, error) {
+	rows, err := q.db.Query(ctx, listPendingJobsAfterCursor,
+		arg.HasCursor,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.BatchSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Job
+	for rows.Next() {
+		var i Job
+		if err := rows.Scan(
+			&i.ID,
+			&i.Latitude,
+			&i.Longitude,
+			&i.RequiredTechnicians,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.StartedAt,
+			&i.CompletedAt,
+			&i.CancelledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockEligibleTechniciansForJob = `-- name: LockEligibleTechniciansForJob :many
 SELECT t.id
 FROM technicians AS t

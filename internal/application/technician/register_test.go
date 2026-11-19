@@ -16,11 +16,11 @@ type technicianRepositoryStub struct {
 
 func (s *technicianRepositoryStub) Register(_ context.Context, tech technician.Technician) (technician.Technician, error) {
 	s.called = true
-	s.registered = tech
 	if s.err != nil {
 		return technician.Technician{}, s.err
 	}
 	tech.ID = "new-id"
+	s.registered = tech
 	return tech, nil
 }
 
@@ -41,7 +41,9 @@ func (*technicianRepositoryStub) List(context.Context, *string, *bool) ([]techni
 
 func TestRegisterTechnicianExecuteSetsInitialAvailability(t *testing.T) {
 	repository := &technicianRepositoryStub{}
-	useCase := NewRegisterTechnician(repository)
+	// This test isolates registration behavior; notifier behavior is covered in
+	// availability_notifier_test.go.
+	useCase := NewRegisterTechnician(repository, nil)
 
 	got, err := useCase.Execute(context.Background(), RegisterTechnicianInput{
 		Name: "  Ada Lovelace  ", Latitude: 51.5, Longitude: -0.1,
@@ -65,7 +67,7 @@ func TestRegisterTechnicianExecuteSetsInitialAvailability(t *testing.T) {
 
 func TestRegisterTechnicianExecuteRejectsInvalidInput(t *testing.T) {
 	repository := &technicianRepositoryStub{}
-	useCase := NewRegisterTechnician(repository)
+	useCase := NewRegisterTechnician(repository, nil)
 
 	_, err := useCase.Execute(context.Background(), RegisterTechnicianInput{Name: "Ada", Latitude: 91})
 	if !errors.Is(err, technician.ErrInvalidTechnician) {

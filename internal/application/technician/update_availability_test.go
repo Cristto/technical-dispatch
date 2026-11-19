@@ -10,6 +10,7 @@ import (
 type availabilityRepositoryStub struct {
 	acceptingJobs bool
 	updated       technician.Technician
+	err           error
 	called        bool
 }
 
@@ -17,7 +18,7 @@ func (s *availabilityRepositoryStub) UpdateAvailability(_ context.Context, _ str
 	s.called = true
 	s.acceptingJobs = acceptingJobs
 	s.updated.AcceptingJobs = acceptingJobs
-	return s.updated, nil
+	return s.updated, s.err
 }
 
 func (*availabilityRepositoryStub) Register(context.Context, technician.Technician) (technician.Technician, error) {
@@ -34,7 +35,8 @@ func (*availabilityRepositoryStub) List(context.Context, *string, *bool) ([]tech
 
 func TestUpdateAvailabilityExecutePassesPreferenceAndPreservesBusyStatus(t *testing.T) {
 	repository := &availabilityRepositoryStub{updated: technician.Technician{ID: "tech-1", Status: "BUSY"}}
-	useCase := NewUpdateAvailability(repository)
+	// This test checks preference persistence without wiring the recovery notifier.
+	useCase := NewUpdateAvailability(repository, nil)
 
 	got, err := useCase.Execute(context.Background(), "tech-1", UpdateAvailabilityInput{AcceptingJobs: false})
 	if err != nil {
@@ -49,8 +51,10 @@ func TestUpdateAvailabilityExecutePassesPreferenceAndPreservesBusyStatus(t *test
 }
 
 func TestUpdateAvailabilityExecuteCanResumeAcceptance(t *testing.T) {
-	repository := &availabilityRepositoryStub{}
-	useCase := NewUpdateAvailability(repository)
+	repository := &availabilityRepositoryStub{updated: technician.Technician{ID: "tech-1", Status: technician.StatusAvailable}}
+	notifier := &availabilityNotificationStub{}
+	// This path returns an eligible technician and therefore must signal UC03.3.
+	useCase := NewUpdateAvailability(repository, notifier)
 
 	_, err := useCase.Execute(context.Background(), "tech-1", UpdateAvailabilityInput{AcceptingJobs: true})
 	if err != nil {
@@ -58,5 +62,8 @@ func TestUpdateAvailabilityExecuteCanResumeAcceptance(t *testing.T) {
 	}
 	if !repository.called || !repository.acceptingJobs {
 		t.Fatalf("repository call = (called %t, accepting %t), want (true, true)", repository.called, repository.acceptingJobs)
+	}
+	if notifier.calls != 1 {
+		t.Errorf("availability notifications = %d, want 1", notifier.calls)
 	}
 }

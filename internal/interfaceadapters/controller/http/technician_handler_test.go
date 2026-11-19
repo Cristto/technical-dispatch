@@ -62,7 +62,8 @@ func TestRegisterTechnicianHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := &registerRepositoryStub{}
-			handler := NewRegisterTechnicianHandler(app.NewRegisterTechnician(repository))
+			// HTTP mapping is under test here; UC03.3 notification behavior is tested at the use-case boundary.
+			handler := NewRegisterTechnicianHandler(app.NewRegisterTechnician(repository, nil))
 			recorder := httptest.NewRecorder()
 			request := httptest.NewRequest(tt.method, "/technicians", strings.NewReader(tt.body))
 
@@ -85,7 +86,7 @@ func TestRegisterTechnicianHandler(t *testing.T) {
 
 func TestRegisterTechnicianHandlerReturnsInternalError(t *testing.T) {
 	repository := &registerRepositoryStub{err: errors.New("database unavailable")}
-	handler := NewRegisterTechnicianHandler(app.NewRegisterTechnician(repository))
+	handler := NewRegisterTechnicianHandler(app.NewRegisterTechnician(repository, nil))
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/technicians", strings.NewReader(`{"name":"Ada","latitude":1,"longitude":2}`))
 
@@ -194,7 +195,7 @@ func TestUpdateTechnicianAvailabilityHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := &availabilityHandlerRepositoryStub{updated: domain.Technician{ID: tt.id, Status: "BUSY"}, err: tt.err}
-			handler := NewUpdateTechnicianAvailabilityHandler(app.NewUpdateAvailability(repository))
+			handler := NewUpdateTechnicianAvailabilityHandler(app.NewUpdateAvailability(repository, nil))
 			recorder := httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodPut, "/technicians/"+tt.id+"/availability", strings.NewReader(tt.body))
 			request.SetPathValue("id", tt.id)

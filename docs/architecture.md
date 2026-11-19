@@ -28,6 +28,8 @@ cmd/api
 - `internal/runtime/dispatcher`: bounded transient queue, worker pool, fan-out / fan-in,
   backpressure, cancellation, and graceful worker shutdown. Queue messages remain
   transient; PostgreSQL is the durable source of truth.
+- `internal/application/recovery` and `internal/runtime/recovery`: bounded pending-job
+  queries and submission policy, plus startup, periodic, and availability-triggered scans.
 
 Technician HTTP routes are composed in `cmd/api/main.go` using constructor injection.
 The same PostgreSQL repository instance is shared by all technician use cases. Keep
@@ -42,3 +44,12 @@ is logged; the HTTP response still reflects the successfully persisted job. Enqu
 is transient and does not promise execution. UC03.3 owns pending-job recovery. Configure
 the pool with `DISPATCHER_WORKERS` (default `4`) and `DISPATCHER_QUEUE_SIZE` (default
 `100`); both values must be positive integers.
+
+UC03.3 performs one keyset-paginated batch per scan, ordered by `(created_at, id)`,
+and rotates its in-memory cursor so older unassignable jobs do not block later work.
+The cursor advances only for IDs accepted by the dispatcher and resets at the end
+of the pending set. A restart resets this cursor; the next periodic scans continue
+to discover pending jobs from PostgreSQL. Configure `PENDING_RECOVERY_INTERVAL`
+(default `30s`) and `PENDING_RECOVERY_BATCH_SIZE` (default `100`). Availability
+notifications from technician registration and eligible availability updates are
+coalesced in memory; periodic scans cover missed notifications and restarts.

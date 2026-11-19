@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/Cristto/technical-dispatch/internal/application/assignment"
+	apprecovery "github.com/Cristto/technical-dispatch/internal/application/recovery"
 	jobdomain "github.com/Cristto/technical-dispatch/internal/domain/job"
 )
 
@@ -19,7 +20,9 @@ import (
 var (
 	ErrNotStarted = errors.New("dispatcher is not started")
 	ErrStopped    = errors.New("dispatcher is shutting down")
-	ErrQueueFull  = errors.New("dispatcher queue is full")
+	// Keep this sentinel identical to the application recovery port so UC03.3 can
+	// recognize bounded-queue backpressure without importing this runtime package.
+	ErrQueueFull = apprecovery.ErrQueueFull
 )
 
 // Assigner is the application behavior each worker invokes for one job.
@@ -51,6 +54,8 @@ type Dispatcher struct {
 	workers sync.WaitGroup
 	done    chan struct{}
 }
+
+var _ apprecovery.JobSubmitter = (*Dispatcher)(nil)
 
 // New validates dependencies and configuration but does not start goroutines.
 // Call Start after construction to begin consuming submitted jobs.

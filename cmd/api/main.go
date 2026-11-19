@@ -13,6 +13,7 @@ import (
 
 	appassignment "github.com/Cristto/technical-dispatch/internal/application/assignment"
 	appjob "github.com/Cristto/technical-dispatch/internal/application/job"
+	apprecovery "github.com/Cristto/technical-dispatch/internal/application/recovery"
 	apptechnician "github.com/Cristto/technical-dispatch/internal/application/technician"
 	"github.com/Cristto/technical-dispatch/internal/config"
 	kafkaconn "github.com/Cristto/technical-dispatch/internal/infrastructure/kafka"
@@ -21,6 +22,7 @@ import (
 	httpadapter "github.com/Cristto/technical-dispatch/internal/interfaceadapters/controller/http"
 	postgresadapter "github.com/Cristto/technical-dispatch/internal/interfaceadapters/persistence/postgres"
 	"github.com/Cristto/technical-dispatch/internal/runtime/dispatcher"
+	recoveryruntime "github.com/Cristto/technical-dispatch/internal/runtime/recovery"
 )
 
 // main is the entry point of the application. It runs the run function and exits
@@ -89,19 +91,53 @@ func run() error {
 			log.Printf("dispatcher shutdown: %v", err)
 		}
 	}()
+
+	// UC03.3 uses the same job repository as UC02 and the same dispatcher as job
+	// creation. Its bounded keyset cursor rotates between scans to avoid starvation.
+	jobRepository := postgresadapter.NewJobRepository(queries)
+	recoveryInterval, recoveryBatchSize, err := config.RecoverySettings()
+	if err != nil {
+		return err
+	}
+	recoverPendingJobs, err := apprecovery.NewRecoverPendingJobs(jobRepository, jobDispatcher, recoveryBatchSize)
+	if err != nil {
+		return err
+	}
+	recoveryScheduler, err := recoveryruntime.NewScheduler(
+		recoverPendingJobs,
+		recoveryruntime.Config{Interval: recoveryInterval},
+		slog.Default(),
+	)
+	if err != nil {
+		return err
+	}
+	if err := recoveryScheduler.Start(context.Background()); err != nil {
+		return err
+	}
+	// Start performs its initial PostgreSQL scan immediately. On exit, stop scans
+	// and availability notifications before closing the dispatcher's job queue.
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := recoveryScheduler.Shutdown(shutdownCtx); err != nil {
+			log.Printf("recovery scheduler shutdown: %v", err)
+		}
+	}()
 	// Construct application use cases with their repository dependencies. The
 	// HTTP layer calls these use cases and does not perform SQL operations itself.
 	technicianRepository := postgresadapter.NewTechnicianRepository(queries)
-	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository)
+	// These UC01 use cases notify UC03.3 after successful persistence; the
+	// scheduler coalesces those notifications into recovery scans.
+	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository, recoveryScheduler)
 	updateTechnicianLocation := apptechnician.NewUpdateLocation(technicianRepository)
-	updateTechnicianAvailability := apptechnician.NewUpdateAvailability(technicianRepository)
+	updateTechnicianAvailability := apptechnician.NewUpdateAvailability(technicianRepository, recoveryScheduler)
 	listTechnicians := apptechnician.NewListTechnicians(technicianRepository)
-	createJob := appjob.NewCreateJob(postgresadapter.NewJobRepository(queries))
-	getJob := appjob.NewGetJob(postgresadapter.NewJobRepository(queries))
-	listJobs := appjob.NewListJobs(postgresadapter.NewJobRepository(queries))
-	cancelJob := appjob.NewCancelJob(postgresadapter.NewJobRepository(queries))
-	startJob := appjob.NewStartJob(postgresadapter.NewJobRepository(queries))
-	completeJob := appjob.NewCompleteJob(postgresadapter.NewJobRepository(queries))
+	createJob := appjob.NewCreateJob(jobRepository)
+	getJob := appjob.NewGetJob(jobRepository)
+	listJobs := appjob.NewListJobs(jobRepository)
+	cancelJob := appjob.NewCancelJob(jobRepository)
+	startJob := appjob.NewStartJob(jobRepository)
+	completeJob := appjob.NewCompleteJob(jobRepository)
 	// Build HTTP handlers. CreateJobHandler also receives the dispatcher so it
 	// can submit a job ID after CreateJob has persisted the job.
 	registerHandler := httpadapter.NewRegisterTechnicianHandler(registerTechnician)

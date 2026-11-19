@@ -126,10 +126,11 @@ func newAssignmentIntegrationFixture(t *testing.T) *assignmentIntegrationFixture
 	assignmentRepository := NewAssignmentRepository(pool, queries)
 
 	return &assignmentIntegrationFixture{
-		ctx:                ctx,
-		pool:               pool,
-		registerTechnician: apptechnician.NewRegisterTechnician(technicianRepository),
-		updateAvailability: apptechnician.NewUpdateAvailability(technicianRepository),
+		ctx:  ctx,
+		pool: pool,
+		// This fixture exercises assignment persistence; it does not start UC03.3's scheduler.
+		registerTechnician: apptechnician.NewRegisterTechnician(technicianRepository, nil),
+		updateAvailability: apptechnician.NewUpdateAvailability(technicianRepository, nil),
 		createJob:          appjob.NewCreateJob(jobRepository),
 		getJob:             appjob.NewGetJob(jobRepository),
 		assignTechnicians:  appassignment.NewAssignTechnicians(assignmentRepository),

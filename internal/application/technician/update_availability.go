@@ -13,14 +13,25 @@ type UpdateAvailabilityInput struct {
 
 type UpdateAvailability struct {
 	repository TechnicianRepository
+	notifier   AvailabilityNotifier
 }
 
-// NewUpdateAvailability injects the repository contract used to persist the availability change.
-func NewUpdateAvailability(repository TechnicianRepository) *UpdateAvailability {
-	return &UpdateAvailability{repository: repository}
+// NewUpdateAvailability injects the repository and an optional recovery notifier.
+func NewUpdateAvailability(repository TechnicianRepository, notifier AvailabilityNotifier) *UpdateAvailability {
+	return &UpdateAvailability{repository: repository, notifier: notifier}
 }
 
 func (uc *UpdateAvailability) Execute(ctx context.Context, id string, input UpdateAvailabilityInput) (domain.Technician, error) {
 	// The repository applies the status transition atomically with the availability change.
-	return uc.repository.UpdateAvailability(ctx, id, input.AcceptingJobs)
+	// The repository commits the preference and status update before returning.
+	updated, err := uc.repository.UpdateAvailability(ctx, id, input.AcceptingJobs)
+	if err != nil {
+		return domain.Technician{}, err
+	}
+	if input.AcceptingJobs && updated.Status == domain.StatusAvailable && uc.notifier != nil {
+		// Busy technicians are not eligible yet, so only an AVAILABLE technician
+		// who accepts work triggers a pending-job scan.
+		uc.notifier.NotifyAvailabilityChange()
+	}
+	return updated, nil
 }

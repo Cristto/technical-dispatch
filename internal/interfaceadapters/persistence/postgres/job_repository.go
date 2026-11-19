@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	apprecovery "github.com/Cristto/technical-dispatch/internal/application/recovery"
 	domain "github.com/Cristto/technical-dispatch/internal/domain/job"
 	db "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres/generated"
 	"github.com/jackc/pgx/v5"
@@ -15,6 +16,8 @@ import (
 type JobRepository struct {
 	queries *db.Queries
 }
+
+var _ apprecovery.PendingJobRepository = (*JobRepository)(nil)
 
 // NewJobRepository injects sqlc's generated query methods into the persistence adapter.
 func NewJobRepository(queries *db.Queries) *JobRepository {
@@ -62,6 +65,30 @@ func (r *JobRepository) List(ctx context.Context, statusFilter *string) ([]domai
 		return nil, err
 	}
 
+	jobs := make([]domain.Job, 0, len(records))
+	for _, record := range records {
+		jobs = append(jobs, jobFromRecord(record))
+	}
+	return jobs, nil
+}
+
+// ListPendingJobs executes the generated keyset query and maps its SQL rows to
+// domain jobs. It holds no transaction while callers submit IDs to the dispatcher.
+func (r *JobRepository) ListPendingJobs(ctx context.Context, after *apprecovery.Cursor, limit int) ([]domain.Job, error) {
+	params := db.ListPendingJobsAfterCursorParams{BatchSize: int32(limit)}
+	if after != nil {
+		// A valid cursor resumes strictly after the last submitted (created_at, id)
+		// tuple; without one, sqlc asks PostgreSQL for the first page.
+		params.HasCursor = true
+		params.CursorCreatedAt = pgtype.Timestamptz{Time: after.CreatedAt, Valid: true}
+		if err := params.CursorID.Scan(after.ID); err != nil {
+			return nil, fmt.Errorf("pending jobs cursor: %w", err)
+		}
+	}
+	records, err := r.queries.ListPendingJobsAfterCursor(ctx, params)
+	if err != nil {
+		return nil, err
+	}
 	jobs := make([]domain.Job, 0, len(records))
 	for _, record := range records {
 		jobs = append(jobs, jobFromRecord(record))

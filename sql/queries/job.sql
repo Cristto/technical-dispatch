@@ -14,6 +14,19 @@ FROM jobs
 WHERE ($1::varchar IS NULL OR status = $1::varchar)
 ORDER BY created_at DESC, id ASC;
 
+-- Return one bounded page of pending jobs. The tuple cursor matches the stable
+-- ordering, letting UC03.3 rotate across old pending rows without changing job state.
+-- name: ListPendingJobsAfterCursor :many
+SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+FROM jobs
+WHERE status = 'PENDING'
+  AND (
+    NOT sqlc.arg(has_cursor)::boolean
+    OR (created_at, id) > (sqlc.arg(cursor_created_at)::timestamptz, sqlc.arg(cursor_id)::uuid)
+  )
+ORDER BY created_at ASC, id ASC
+LIMIT sqlc.arg(batch_size)::integer;
+
 -- name: CancelJob :one
 UPDATE jobs
 SET status = 'CANCELLED',

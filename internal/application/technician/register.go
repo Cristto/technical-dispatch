@@ -17,11 +17,12 @@ type RegisterTechnicianInput struct {
 // RegisterTechnician applies the registration rules before persisting a technician.
 type RegisterTechnician struct {
 	repository TechnicianRepository
+	notifier   AvailabilityNotifier
 }
 
-// NewRegisterTechnician injects the repository contract so the use case stays independent of PostgreSQL.
-func NewRegisterTechnician(repository TechnicianRepository) *RegisterTechnician {
-	return &RegisterTechnician{repository: repository}
+// NewRegisterTechnician injects the repository and an optional recovery notifier.
+func NewRegisterTechnician(repository TechnicianRepository, notifier AvailabilityNotifier) *RegisterTechnician {
+	return &RegisterTechnician{repository: repository, notifier: notifier}
 }
 
 func (uc *RegisterTechnician) Execute(ctx context.Context, input RegisterTechnicianInput) (domain.Technician, error) {
@@ -37,5 +38,14 @@ func (uc *RegisterTechnician) Execute(ctx context.Context, input RegisterTechnic
 	if err := tech.Validate(); err != nil {
 		return domain.Technician{}, err
 	}
-	return uc.repository.Register(ctx, tech)
+	// Register returns only after persistence succeeds, so the notification is
+	// emitted after the new AVAILABLE technician has been committed.
+	registered, err := uc.repository.Register(ctx, tech)
+	if err != nil {
+		return domain.Technician{}, err
+	}
+	if uc.notifier != nil {
+		uc.notifier.NotifyAvailabilityChange()
+	}
+	return registered, nil
 }
