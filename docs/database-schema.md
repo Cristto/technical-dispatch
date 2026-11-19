@@ -201,13 +201,13 @@ Coordinates use `DOUBLE PRECISION` and the **Haversine** formula for straight-li
 
 1. Persist a newly created job with `PENDING` before placing its ID on a transient Go channel.
 2. Lock the job row to prevent two workers processing the same job concurrently.
-3. In a short transaction, select eligible technicians ordered by Haversine distance and technician ID, locking selected rows (e.g. `FOR UPDATE SKIP LOCKED`).
+3. In a short transaction, select eligible technicians ordered by Haversine distance and technician ID, locking selected rows with `FOR UPDATE SKIP LOCKED`. A closer locked technician may be skipped in favour of a farther unlocked technician.
 4. If fewer than the required number are secured, roll back; a skipped locked row may become available on a later retry.
 5. Otherwise insert **all** assignments, mark selected technicians `BUSY`, mark the job `ASSIGNED`, and commit together.
 6. Recheck pending jobs after relevant availability changes and on periodic recovery scans. A buffered channel is only an optimization, **not** the durable queue.
 7. Keep external calls and Kafka publication outside row-lock transactions unless protected by an explicit transactional messaging design.
 
-An implementation detail to resolve during UC03: `SKIP LOCKED` may return a farther eligible technician while a nearer one is locked. The system must define whether this is acceptable for throughput or whether it should retry to preserve strict nearest-first ordering.
+The assignment policy accepts `SKIP LOCKED` semantics: when a nearer technician is locked, assignment may use a farther unlocked technician to avoid waiting on that row.
 
 ## 7. Migration plan
 
@@ -233,7 +233,6 @@ This document defines the **target schema**, not an instruction to create all ta
 
 - **Started-job interruption:** The documentation deliberately prevents automatic reassignment of `IN_PROGRESS` work. Define who may authorize continuation and which status transitions are valid before implementing that flow.
 - **Status semantics:** `status` tracks current dispatch eligibility/assignment state, while `accepting_jobs` preserves technician preference. If forced downtime and voluntary unavailability need distinct recovery rules, add a dedicated reason or health state.
-- **Strict proximity under concurrency:** Confirm the desired trade-off between nearest-first selection and `SKIP LOCKED` throughput.
 - **Audit detail:** Assignment timestamps and release reasons provide basic history; an event log is not required by the current use cases.
 
 ## 9. Out of scope

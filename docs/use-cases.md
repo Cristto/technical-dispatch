@@ -67,25 +67,27 @@ A job may transition to `CANCELLED` where cancellation is allowed. If an assigne
 
 ## 5. UC03 — Concurrent Assignment Engine
 
-**Goal:** process jobs concurrently and reserve the closest available technicians without duplicate assignments.
+**Goal:** assign eligible technicians to jobs safely, then coordinate concurrent job processing and recovery.
 
 | ID | Use case | Behaviour |
 |---|---|---|
-| UC03.1 | Dispatch Jobs | Send persisted job IDs through a bounded buffered channel to a configurable worker pool (fan-out). Collect worker outcomes through a result channel (fan-in). |
-| UC03.2 | Assign Technicians | In a PostgreSQL transaction, select and lock eligible available technicians ordered by proximity, create assignment records, update technician and job states and commit. |
-| UC03.3 | Retry Assignment | Retry pending jobs when availability changes; also periodically recover pending work so no notification is essential for correctness. |
+| UC03.1 | Assign Technicians | In a PostgreSQL transaction, select and lock the closest eligible available technicians, create assignment records, update technician and job states, and commit all changes atomically. |
+| UC03.2 | Concurrent Dispatch | Process multiple jobs concurrently using goroutines, channels, and a configurable worker pool. Coordinate when and how jobs are processed; technician selection and reservation belong to UC03.1. |
+| UC03.3 | Recover Pending Jobs | Retry pending jobs after relevant availability notifications and periodically scan for pending work, so correctness does not depend on transient notifications. |
 | UC03.4 | Reassign Technicians | On an unexpected technician breakdown, preserve assignment history and find suitable replacement technicians without creating conflicting assignments. |
 
-### Assignment rules
+### UC03.1 assignment rules
+
+This use case uses PostgreSQL transactions and row-level locks for concurrency control; it does not implement Go goroutines, channels, or a worker pool.
 
 1. Read the job's current state and ensure a concurrent worker is not already processing the same attempt.
 2. Find available technicians by straight-line distance to the job (Haversine), with a deterministic tie-breaker.
-3. Use row-level locks, potentially `SELECT ... FOR UPDATE SKIP LOCKED`, **inside a transaction** to prevent simultaneous reservations of the same technician.
+3. Lock candidate technician rows with `SELECT ... FOR UPDATE SKIP LOCKED` **inside a transaction** to prevent simultaneous reservations of the same technician. Locked candidates are skipped, so the selected set is the closest currently unlocked set, not necessarily the globally closest set.
 4. If fewer than the required number can be reserved, roll back and leave the job `PENDING`. A skipped locked row does not prove that no suitable technician exists.
 5. If enough candidates exist, persist all assignment rows and technician/job state changes **in the same transaction**, then commit.
 6. Enforce the one-active-job-per-technician invariant in the database (not only in Go logic).
 
-### Go concurrency mechanisms
+### UC03.2 concurrency mechanisms
 
 - Goroutines + worker pool: concurrent job processing with a configurable maximum.
 - Buffered channels: bounded, transient queues of job IDs and results.
@@ -130,9 +132,12 @@ The simulator will be a separate Python application similar to the one used for 
 1. **Project setup:** Go module, folders, PostgreSQL, migrations, pgx/sqlc and basic HTTP server.
 2. **UC01:** technician registration, location, availability and listing.
 3. **UC02:** creation, retrieval, cancellation, start and completion of jobs.
-4. **UC03:** dispatch, transactions and assignment, then retries and reassignment; implement Go concurrency features here, not in a separate use-case phase.
-5. **UC04:** Kafka consumers and event idempotency.
-6. **Simulator and integration tests:** high-concurrency scenarios, recovery and performance measurements.
+4. **UC03.1:** implement transactional technician selection and assignment.
+5. **UC03.2:** implement concurrent dispatch with goroutines, channels, and a worker pool.
+6. **UC03.3:** implement availability-triggered retries and periodic recovery of pending jobs.
+7. **UC03.4:** implement technician reassignment after unexpected breakdowns.
+8. **UC04:** Kafka consumers and event idempotency.
+9. **Simulator and integration tests:** high-concurrency scenarios, recovery and performance measurements.
 
 ## 9. Use-case count
 
