@@ -8,6 +8,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,8 +21,10 @@ import (
 
 	appassignment "github.com/Cristto/technical-dispatch/internal/application/assignment"
 	appjob "github.com/Cristto/technical-dispatch/internal/application/job"
+	apprecovery "github.com/Cristto/technical-dispatch/internal/application/recovery"
 	apptechnician "github.com/Cristto/technical-dispatch/internal/application/technician"
 	db "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres/generated"
+	"github.com/Cristto/technical-dispatch/internal/runtime/dispatcher"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -83,6 +87,119 @@ func TestMarkTechnicianUnavailableIntegration(t *testing.T) {
 			fixture := newAssignmentIntegrationFixture(t)
 			test.run(t, fixture)
 		})
+	}
+}
+
+// TestReassignmentThroughRecoveryAndDispatcherIntegration exercises the UC03.1–UC03.4 flow after a technician outage.
+func TestReassignmentThroughRecoveryAndDispatcherIntegration(t *testing.T) {
+	f := newAssignmentIntegrationFixture(t)
+
+	jobDispatcher, err := dispatcher.New(
+		f.assignTechnicians,
+		dispatcher.Config{Workers: 1, QueueSize: 4},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
+	if err != nil {
+		t.Fatalf("create dispatcher: %v", err)
+	}
+	if err := jobDispatcher.Start(f.ctx); err != nil {
+		t.Fatalf("start dispatcher: %v", err)
+	}
+	t.Cleanup(func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := jobDispatcher.Shutdown(shutdownCtx); err != nil {
+			t.Errorf("shut down dispatcher: %v", err)
+		}
+	})
+
+	recoverPendingJobs, err := apprecovery.NewRecoverPendingJobs(
+		NewJobRepository(f.pool, db.New(f.pool)),
+		jobDispatcher,
+		10,
+	)
+	if err != nil {
+		t.Fatalf("create pending-job recovery: %v", err)
+	}
+
+	for i := 0; i < 5; i++ {
+		f.addTechnician(t, fmt.Sprintf("dispatch-reassignment-tech-%d", i), float64(i+1)/100, 0)
+	}
+	jobID := f.addJob(t, 0, 0, 4)
+	if err := jobDispatcher.Submit(f.ctx, jobID); err != nil {
+		t.Fatalf("submit initial job: %v", err)
+	}
+	waitForJobStatus(t, f, jobID, "ASSIGNED")
+	initialActive := f.activeTechnicians(t, jobID)
+	assertReassignmentCounts(t, f, jobID, 4, 4)
+
+	outageTechnicianID := initialActive[0]
+	if _, err := f.markUnavailable.Execute(f.ctx, outageTechnicianID); err != nil {
+		t.Fatalf("mark technician unavailable: %v", err)
+	}
+	assertJobStatus(t, f, jobID, "PENDING")
+	assertIDsEqual(t, f.activeTechnicians(t, jobID), initialActive[1:])
+
+	firstRecovery, err := recoverPendingJobs.Execute(f.ctx)
+	if err != nil {
+		t.Fatalf("recover pending job: %v", err)
+	}
+	if firstRecovery.Retrieved != 1 || firstRecovery.Submitted != 1 {
+		t.Fatalf("first recovery result = %+v, want one retrieved and submitted", firstRecovery)
+	}
+	waitForJobStatus(t, f, jobID, "ASSIGNED")
+	assertReassignmentCounts(t, f, jobID, 4, 5)
+	activeAfterReassignment := f.activeTechnicians(t, jobID)
+	for _, technicianID := range initialActive[1:] {
+		if !containsID(activeAfterReassignment, technicianID) {
+			t.Errorf("existing active technician %s was not preserved", technicianID)
+		}
+	}
+	if containsID(activeAfterReassignment, outageTechnicianID) {
+		t.Errorf("unavailable technician %s was assigned again", outageTechnicianID)
+	}
+
+	secondRecovery, err := recoverPendingJobs.Execute(f.ctx)
+	if err != nil {
+		t.Fatalf("repeat pending-job recovery: %v", err)
+	}
+	if secondRecovery.Retrieved != 0 || secondRecovery.Submitted != 0 {
+		t.Fatalf("second recovery result = %+v, want no pending jobs", secondRecovery)
+	}
+	assertReassignmentCounts(t, f, jobID, 4, 5)
+}
+
+func waitForJobStatus(t *testing.T, f *assignmentIntegrationFixture, jobID, expected string) {
+	t.Helper()
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		job, err := f.getJob.Execute(f.ctx, appjob.GetJobInput{ID: jobID})
+		if err != nil {
+			t.Fatalf("get job while waiting for %s: %v", expected, err)
+		}
+		if job.Status == expected {
+			return
+		}
+		select {
+		case <-f.ctx.Done():
+			t.Fatalf("context ended waiting for job status %s: %v", expected, f.ctx.Err())
+		case <-timer.C:
+			t.Fatalf("job status stayed %s while waiting for %s", job.Status, expected)
+		case <-ticker.C:
+		}
+	}
+}
+
+func assertReassignmentCounts(t *testing.T, f *assignmentIntegrationFixture, jobID string, active, history int) {
+	t.Helper()
+	if got := len(f.activeTechnicians(t, jobID)); got != active {
+		t.Fatalf("active assignment count = %d, want %d", got, active)
+	}
+	if got := f.assignmentCount(t, jobID); got != history {
+		t.Fatalf("assignment history count = %d, want %d", got, history)
 	}
 }
 
