@@ -9,16 +9,18 @@ import (
 	db "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres/generated"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // TechnicianRepository adapts PostgreSQL/sqlc operations to the application repository contract.
 type TechnicianRepository struct {
 	queries *db.Queries
+	pool    *pgxpool.Pool
 }
 
-// NewTechnicianRepository injects sqlc's generated query methods into the persistence adapter.
-func NewTechnicianRepository(queries *db.Queries) *TechnicianRepository {
-	return &TechnicianRepository{queries: queries}
+// NewTechnicianRepository injects the pool and generated queries used by the adapter.
+func NewTechnicianRepository(pool *pgxpool.Pool, queries *db.Queries) *TechnicianRepository {
+	return &TechnicianRepository{pool: pool, queries: queries}
 }
 
 func (r *TechnicianRepository) Register(ctx context.Context, tech technician.Technician) (technician.Technician, error) {
@@ -74,6 +76,84 @@ func (r *TechnicianRepository) UpdateAvailability(ctx context.Context, id string
 		return technician.Technician{}, err
 	}
 	return technicianFromRecord(record), nil
+}
+
+func (r *TechnicianRepository) MarkUnavailable(ctx context.Context, id string) (technician.Technician, error) {
+	var technicianID pgtype.UUID
+	if err := technicianID.Scan(id); err != nil {
+		return technician.Technician{}, fmt.Errorf("%w: %v", technician.ErrInvalidTechnicianID, err)
+	}
+
+	for attempt := 0; attempt < 5; attempt++ {
+		updated, retry, err := r.markUnavailableOnce(ctx, technicianID)
+		if err != nil {
+			return technician.Technician{}, err
+		}
+		if !retry {
+			return updated, nil
+		}
+	}
+	return technician.Technician{}, errors.New("mark technician unavailable: active assignments changed repeatedly")
+}
+
+func (r *TechnicianRepository) markUnavailableOnce(ctx context.Context, technicianID pgtype.UUID) (technician.Technician, bool, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return technician.Technician{}, false, fmt.Errorf("mark technician unavailable: begin transaction: %w", err)
+	}
+	finished := false
+	defer func() {
+		if !finished {
+			_ = tx.Rollback(context.Background())
+		}
+	}()
+	queries := r.queries.WithTx(tx)
+
+	lockedJobIDs, err := queries.LockJobsForTechnicianOutage(ctx, technicianID)
+	if err != nil {
+		return technician.Technician{}, false, fmt.Errorf("mark technician unavailable: lock affected jobs: %w", err)
+	}
+	if _, err := queries.LockTechnicianForOutage(ctx, technicianID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return technician.Technician{}, false, technician.ErrTechnicianNotFound
+		}
+		return technician.Technician{}, false, fmt.Errorf("mark technician unavailable: lock technician: %w", err)
+	}
+
+	activeJobIDs, err := queries.ListActiveAssignmentJobIDsForTechnician(ctx, technicianID)
+	if err != nil {
+		return technician.Technician{}, false, fmt.Errorf("mark technician unavailable: recheck active assignments: %w", err)
+	}
+	lockedJobs := make(map[string]struct{}, len(lockedJobIDs))
+	for _, jobID := range lockedJobIDs {
+		lockedJobs[jobID.String()] = struct{}{}
+	}
+	for _, jobID := range activeJobIDs {
+		if _, locked := lockedJobs[jobID.String()]; !locked {
+			// UC03.1 may have committed an assignment while the initial job lock
+			// query was waiting. Retry after rolling back so its job is locked first.
+			return technician.Technician{}, true, nil
+		}
+	}
+
+	updatedRecord, err := queries.MarkTechnicianUnavailable(ctx, technicianID)
+	if err != nil {
+		return technician.Technician{}, false, fmt.Errorf("mark technician unavailable: update technician: %w", err)
+	}
+	releasedJobIDs, err := queries.ReleaseTechnicianAssignments(ctx, technicianID)
+	if err != nil {
+		return technician.Technician{}, false, fmt.Errorf("mark technician unavailable: release assignments: %w", err)
+	}
+	for _, jobID := range releasedJobIDs {
+		if _, err := queries.ReopenJobAfterTechnicianOutage(ctx, jobID); err != nil {
+			return technician.Technician{}, false, fmt.Errorf("mark technician unavailable: reopen job: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return technician.Technician{}, false, fmt.Errorf("mark technician unavailable: commit transaction: %w", err)
+	}
+	finished = true
+	return technicianFromRecord(updatedRecord), false, nil
 }
 
 func (r *TechnicianRepository) List(ctx context.Context, statusFilter *string, acceptingJobsFilter *bool) ([]technician.Technician, error) {

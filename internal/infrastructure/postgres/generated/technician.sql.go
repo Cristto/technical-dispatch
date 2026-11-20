@@ -11,6 +11,34 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listActiveAssignmentJobIDsForTechnician = `-- name: ListActiveAssignmentJobIDsForTechnician :many
+SELECT job_id
+FROM assignments
+WHERE technician_id = $1
+  AND released_at IS NULL
+ORDER BY job_id
+`
+
+func (q *Queries) ListActiveAssignmentJobIDsForTechnician(ctx context.Context, technicianID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listActiveAssignmentJobIDsForTechnician, technicianID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var job_id pgtype.UUID
+		if err := rows.Scan(&job_id); err != nil {
+			return nil, err
+		}
+		items = append(items, job_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTechnicians = `-- name: ListTechnicians :many
 SELECT id, name, latitude, longitude, status, accepting_jobs, created_at, updated_at
 FROM technicians
@@ -53,6 +81,91 @@ func (q *Queries) ListTechnicians(ctx context.Context, arg ListTechniciansParams
 	return items, nil
 }
 
+const lockJobsForTechnicianOutage = `-- name: LockJobsForTechnicianOutage :many
+SELECT j.id
+FROM jobs AS j
+WHERE EXISTS (
+    SELECT 1
+    FROM assignments AS a
+    WHERE a.job_id = j.id
+      AND a.technician_id = $1
+      AND a.released_at IS NULL
+)
+ORDER BY j.id
+FOR UPDATE OF j
+`
+
+// Lock jobs before locking the technician to match job completion's lock order.
+// A follow-up active-assignment read detects assignments committed while this
+// query waited, allowing the repository to retry with their jobs locked.
+func (q *Queries) LockJobsForTechnicianOutage(ctx context.Context, technicianID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockJobsForTechnicianOutage, technicianID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockTechnicianForOutage = `-- name: LockTechnicianForOutage :one
+SELECT id, name, latitude, longitude, status, accepting_jobs, created_at, updated_at
+FROM technicians
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockTechnicianForOutage(ctx context.Context, technicianID pgtype.UUID) (Technician, error) {
+	row := q.db.QueryRow(ctx, lockTechnicianForOutage, technicianID)
+	var i Technician
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Latitude,
+		&i.Longitude,
+		&i.Status,
+		&i.AcceptingJobs,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const markTechnicianUnavailable = `-- name: MarkTechnicianUnavailable :one
+UPDATE technicians
+SET status = 'UNAVAILABLE',
+    accepting_jobs = FALSE,
+    updated_at = NOW()
+WHERE id = $1
+RETURNING id, name, latitude, longitude, status, accepting_jobs, created_at, updated_at
+`
+
+func (q *Queries) MarkTechnicianUnavailable(ctx context.Context, technicianID pgtype.UUID) (Technician, error) {
+	row := q.db.QueryRow(ctx, markTechnicianUnavailable, technicianID)
+	var i Technician
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Latitude,
+		&i.Longitude,
+		&i.Status,
+		&i.AcceptingJobs,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const registerTechnician = `-- name: RegisterTechnician :one
 INSERT INTO technicians (name, latitude, longitude, status, accepting_jobs)
 VALUES ($1, $2, $3, 'AVAILABLE', TRUE)
@@ -79,6 +192,51 @@ func (q *Queries) RegisterTechnician(ctx context.Context, arg RegisterTechnician
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const releaseTechnicianAssignments = `-- name: ReleaseTechnicianAssignments :many
+UPDATE assignments
+SET released_at = NOW(),
+    release_reason = 'INTERRUPTED'
+WHERE technician_id = $1
+  AND released_at IS NULL
+RETURNING job_id
+`
+
+func (q *Queries) ReleaseTechnicianAssignments(ctx context.Context, technicianID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, releaseTechnicianAssignments, technicianID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var job_id pgtype.UUID
+		if err := rows.Scan(&job_id); err != nil {
+			return nil, err
+		}
+		items = append(items, job_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reopenJobAfterTechnicianOutage = `-- name: ReopenJobAfterTechnicianOutage :execrows
+UPDATE jobs
+SET status = 'PENDING',
+    updated_at = NOW()
+WHERE id = $1
+  AND status NOT IN ('COMPLETED', 'CANCELLED')
+`
+
+func (q *Queries) ReopenJobAfterTechnicianOutage(ctx context.Context, jobID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, reopenJobAfterTechnicianOutage, jobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateTechnicianAvailability = `-- name: UpdateTechnicianAvailability :one

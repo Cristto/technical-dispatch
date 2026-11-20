@@ -33,6 +33,10 @@ func (*listRepositoryStub) UpdateAvailability(context.Context, string, bool) (te
 	return technician.Technician{}, nil
 }
 
+func (*listRepositoryStub) MarkUnavailable(context.Context, string) (technician.Technician, error) {
+	return technician.Technician{}, nil
+}
+
 func TestListTechniciansExecutePassesOptionalFilters(t *testing.T) {
 	status := technician.StatusBusy
 	acceptingJobs := false

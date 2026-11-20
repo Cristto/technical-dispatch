@@ -32,6 +32,7 @@ type assignmentIntegrationFixture struct {
 	jobIDs             []string
 	registerTechnician *apptechnician.RegisterTechnician
 	updateAvailability *apptechnician.UpdateAvailability
+	markUnavailable    *apptechnician.MarkUnavailable
 	createJob          *appjob.CreateJob
 	getJob             *appjob.GetJob
 	assignTechnicians  *appassignment.AssignTechnicians
@@ -48,10 +49,33 @@ func TestAssignTechniciansIntegration(t *testing.T) {
 		{name: "excludes busy technicians", run: testExcludesBusyTechnicians},
 		{name: "excludes technicians who do not accept jobs", run: testExcludesOptedOutTechnicians},
 		{name: "leaves the job pending when technicians are insufficient", run: testInsufficientTechniciansLeaveJobPending},
+		{name: "reassigns only missing technicians and preserves active assignments", run: testPartialReassignmentPreservesActiveAssignments},
+		{name: "insufficient replacements preserve active assignments", run: testInsufficientReplacementsPreserveActiveAssignments},
 		{name: "repeated assignment does not create duplicate rows", run: testRepeatedAssignmentIsIdempotent},
 		{name: "rolls back all changes after a transaction failure", run: testAssignmentFailureRollsBack},
 		{name: "concurrent jobs cannot reserve the same technician", run: testConcurrentJobsDoNotShareTechnician},
 		{name: "skip locked selects another technician without waiting", run: testSkipLockedUsesAnotherTechnician},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newAssignmentIntegrationFixture(t)
+			test.run(t, fixture)
+		})
+	}
+}
+
+// TestMarkTechnicianUnavailableIntegration verifies transactional technician outages.
+func TestMarkTechnicianUnavailableIntegration(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(*testing.T, *assignmentIntegrationFixture)
+	}{
+		{name: "releases active assignments and reopens affected jobs", run: testTechnicianOutage},
+		{name: "repeated outage is idempotent", run: testRepeatedTechnicianOutage},
+		{name: "concurrent outages are idempotent", run: testConcurrentTechnicianOutages},
+		{name: "outage racing assignment leaves no unavailable active reservation", run: testTechnicianOutageRacesAssignment},
+		{name: "completed and cancelled jobs stay terminal", run: testTechnicianOutageDoesNotReopenTerminalJobs},
 	}
 
 	for _, test := range tests {
@@ -121,7 +145,7 @@ func newAssignmentIntegrationFixture(t *testing.T) *assignmentIntegrationFixture
 	applyProjectMigrations(t, ctx, pool)
 
 	queries := db.New(pool)
-	technicianRepository := NewTechnicianRepository(queries)
+	technicianRepository := NewTechnicianRepository(pool, queries)
 	jobRepository := NewJobRepository(pool, queries)
 	assignmentRepository := NewAssignmentRepository(pool, queries)
 
@@ -131,6 +155,7 @@ func newAssignmentIntegrationFixture(t *testing.T) *assignmentIntegrationFixture
 		// This fixture exercises assignment persistence; it does not start UC03.3's scheduler.
 		registerTechnician: apptechnician.NewRegisterTechnician(technicianRepository, nil),
 		updateAvailability: apptechnician.NewUpdateAvailability(technicianRepository, nil),
+		markUnavailable:    apptechnician.NewMarkUnavailable(technicianRepository),
 		createJob:          appjob.NewCreateJob(jobRepository),
 		getJob:             appjob.NewGetJob(jobRepository),
 		assignTechnicians:  appassignment.NewAssignTechnicians(assignmentRepository),
@@ -418,6 +443,242 @@ func testInsufficientTechniciansLeaveJobPending(t *testing.T, f *assignmentInteg
 	}
 	if got := f.technicianStatus(t, technicianB); got != "AVAILABLE" {
 		t.Errorf("technician B status = %q, want AVAILABLE", got)
+	}
+}
+
+// testPartialReassignmentPreservesActiveAssignments verifies UC03.1 fills only the vacant slots.
+func testPartialReassignmentPreservesActiveAssignments(t *testing.T, f *assignmentIntegrationFixture) {
+	for i := 0; i < 5; i++ {
+		f.addTechnician(t, fmt.Sprintf("partial-tech-%d", i), float64(i+1)/100, 0)
+	}
+	jobID := f.addJob(t, 0, 0, 4)
+	if status := f.assign(t, jobID); status != "ASSIGNED" {
+		t.Fatalf("initial job status = %q, want ASSIGNED", status)
+	}
+	previouslyAssigned := f.activeTechnicians(t, jobID)
+
+	// Model UC03.4's eventual persisted state: one reservation is released and
+	// the job is pending while the other technicians remain active.
+	if _, err := f.pool.Exec(f.ctx, `
+		UPDATE assignments
+		SET released_at = NOW(), release_reason = 'REASSIGNED'
+		WHERE job_id = $1 AND technician_id = $2`, jobID, previouslyAssigned[0]); err != nil {
+		t.Fatalf("release one assignment: %v", err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `
+		UPDATE technicians SET status = 'AVAILABLE', updated_at = NOW() WHERE id = $1`, previouslyAssigned[0]); err != nil {
+		t.Fatalf("release technician: %v", err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `
+		UPDATE jobs SET status = 'PENDING', updated_at = NOW() WHERE id = $1`, jobID); err != nil {
+		t.Fatalf("return job to pending: %v", err)
+	}
+
+	if status := f.assign(t, jobID); status != "ASSIGNED" {
+		t.Fatalf("reassigned job status = %q, want ASSIGNED", status)
+	}
+	active := f.activeTechnicians(t, jobID)
+	if len(active) != 4 {
+		t.Fatalf("active assignment count = %d, want 4", len(active))
+	}
+	for _, technicianID := range previouslyAssigned[1:] {
+		if !containsID(active, technicianID) {
+			t.Errorf("previous active technician %s was not preserved", technicianID)
+		}
+	}
+	if got := f.assignmentCount(t, jobID); got != 5 {
+		t.Errorf("assignment history row count = %d, want 5", got)
+	}
+}
+
+// testInsufficientReplacementsPreserveActiveAssignments verifies a short replacement pool is a no-op.
+func testInsufficientReplacementsPreserveActiveAssignments(t *testing.T, f *assignmentIntegrationFixture) {
+	for i := 0; i < 3; i++ {
+		f.addTechnician(t, fmt.Sprintf("shortage-tech-%d", i), float64(i+1)/100, 0)
+	}
+	jobID := f.addJob(t, 0, 0, 3)
+	if status := f.assign(t, jobID); status != "ASSIGNED" {
+		t.Fatalf("initial job status = %q, want ASSIGNED", status)
+	}
+	previouslyAssigned := f.activeTechnicians(t, jobID)
+	if _, err := f.pool.Exec(f.ctx, `
+		UPDATE assignments
+		SET released_at = NOW(), release_reason = 'REASSIGNED'
+		WHERE job_id = $1 AND technician_id = $2`, jobID, previouslyAssigned[0]); err != nil {
+		t.Fatalf("release one assignment: %v", err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `
+		UPDATE technicians SET status = 'UNAVAILABLE', updated_at = NOW() WHERE id = $1`, previouslyAssigned[0]); err != nil {
+		t.Fatalf("make technician unavailable: %v", err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `UPDATE jobs SET status = 'PENDING', updated_at = NOW() WHERE id = $1`, jobID); err != nil {
+		t.Fatalf("return job to pending: %v", err)
+	}
+
+	if status := f.assign(t, jobID); status != "PENDING" {
+		t.Fatalf("job status = %q, want PENDING", status)
+	}
+	assertIDsEqual(t, f.activeTechnicians(t, jobID), previouslyAssigned[1:])
+	if got := f.assignmentCount(t, jobID); got != 3 {
+		t.Errorf("assignment history row count = %d, want 3", got)
+	}
+}
+
+func containsID(ids []string, id string) bool {
+	for _, candidate := range ids {
+		if candidate == id {
+			return true
+		}
+	}
+	return false
+}
+
+func testTechnicianOutage(t *testing.T, f *assignmentIntegrationFixture) {
+	for i := 0; i < 3; i++ {
+		f.addTechnician(t, fmt.Sprintf("outage-tech-%d", i), float64(i+1)/100, 0)
+	}
+	jobID := f.addJob(t, 0, 0, 2)
+	if status := f.assign(t, jobID); status != "ASSIGNED" {
+		t.Fatalf("initial job status = %q, want ASSIGNED", status)
+	}
+	activeBefore := f.activeTechnicians(t, jobID)
+	outageID := activeBefore[0]
+
+	updated, err := f.markUnavailable.Execute(f.ctx, outageID)
+	if err != nil {
+		t.Fatalf("mark technician unavailable: %v", err)
+	}
+	if updated.Status != "UNAVAILABLE" || updated.AcceptingJobs {
+		t.Errorf("technician state = (%q, %t), want (UNAVAILABLE, false)", updated.Status, updated.AcceptingJobs)
+	}
+	if got := f.technicianStatus(t, outageID); got != "UNAVAILABLE" {
+		t.Errorf("persisted technician status = %q, want UNAVAILABLE", got)
+	}
+	if got := f.activeAssignmentsForTechnician(t, outageID); got != 0 {
+		t.Errorf("active assignments for unavailable technician = %d, want 0", got)
+	}
+	assertJobStatus(t, f, jobID, "PENDING")
+	assertIDsEqual(t, f.activeTechnicians(t, jobID), activeBefore[1:])
+	if got := f.assignmentCount(t, jobID); got != 2 {
+		t.Errorf("assignment history row count = %d, want 2", got)
+	}
+	var releaseReason string
+	if err := f.pool.QueryRow(f.ctx, `
+		SELECT release_reason FROM assignments
+		WHERE job_id = $1 AND technician_id = $2`, jobID, outageID).Scan(&releaseReason); err != nil {
+		t.Fatalf("read outage release reason: %v", err)
+	}
+	if releaseReason != "INTERRUPTED" {
+		t.Errorf("release reason = %q, want INTERRUPTED", releaseReason)
+	}
+}
+
+func testRepeatedTechnicianOutage(t *testing.T, f *assignmentIntegrationFixture) {
+	technicianID := f.addTechnician(t, "repeat-outage-tech", 0, 0)
+	jobID := f.addJob(t, 0, 0, 1)
+	f.assign(t, jobID)
+	for i := 0; i < 2; i++ {
+		if _, err := f.markUnavailable.Execute(f.ctx, technicianID); err != nil {
+			t.Fatalf("outage attempt %d: %v", i+1, err)
+		}
+	}
+	if got := f.assignmentCount(t, jobID); got != 1 {
+		t.Errorf("assignment history row count after retry = %d, want 1", got)
+	}
+	if got := f.activeAssignmentsForTechnician(t, technicianID); got != 0 {
+		t.Errorf("active assignments after retry = %d, want 0", got)
+	}
+	assertJobStatus(t, f, jobID, "PENDING")
+}
+
+func testConcurrentTechnicianOutages(t *testing.T, f *assignmentIntegrationFixture) {
+	technicianID := f.addTechnician(t, "concurrent-outage-tech", 0, 0)
+	jobID := f.addJob(t, 0, 0, 1)
+	f.assign(t, jobID)
+
+	const calls = 5
+	start := make(chan struct{})
+	errs := make(chan error, calls)
+	var wait sync.WaitGroup
+	for i := 0; i < calls; i++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			<-start
+			_, err := f.markUnavailable.Execute(f.ctx, technicianID)
+			errs <- err
+		}()
+	}
+	close(start)
+	wait.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("concurrent outage: %v", err)
+		}
+	}
+	if got := f.assignmentCount(t, jobID); got != 1 {
+		t.Errorf("assignment history row count = %d, want 1", got)
+	}
+	if got := f.activeAssignmentsForTechnician(t, technicianID); got != 0 {
+		t.Errorf("active assignments after concurrent outage = %d, want 0", got)
+	}
+	assertJobStatus(t, f, jobID, "PENDING")
+}
+
+func testTechnicianOutageRacesAssignment(t *testing.T, f *assignmentIntegrationFixture) {
+	technicianID := f.addTechnician(t, "racing-outage-tech", 0, 0)
+	jobID := f.addJob(t, 0, 0, 1)
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wait sync.WaitGroup
+	wait.Add(2)
+	go func() {
+		defer wait.Done()
+		<-start
+		_, err := f.assignTechnicians.Execute(f.ctx, appassignment.AssignTechniciansInput{JobID: jobID})
+		errs <- err
+	}()
+	go func() {
+		defer wait.Done()
+		<-start
+		_, err := f.markUnavailable.Execute(f.ctx, technicianID)
+		errs <- err
+	}()
+	close(start)
+	wait.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent assignment/outage: %v", err)
+		}
+	}
+	if got := f.technicianStatus(t, technicianID); got != "UNAVAILABLE" {
+		t.Fatalf("technician status = %q, want UNAVAILABLE", got)
+	}
+	if got := f.activeAssignmentsForTechnician(t, technicianID); got != 0 {
+		t.Fatalf("active assignments for unavailable technician = %d, want 0", got)
+	}
+	assertJobStatus(t, f, jobID, "PENDING")
+}
+
+func testTechnicianOutageDoesNotReopenTerminalJobs(t *testing.T, f *assignmentIntegrationFixture) {
+	for _, status := range []string{"COMPLETED", "CANCELLED"} {
+		t.Run(status, func(t *testing.T) {
+			technicianID := f.addTechnician(t, "terminal-outage-"+status, 0, 0)
+			jobID := f.addJob(t, 0, 0, 1)
+			f.assign(t, jobID)
+			if _, err := f.pool.Exec(f.ctx, `UPDATE jobs SET status = $2 WHERE id = $1`, jobID, status); err != nil {
+				t.Fatalf("set terminal job status: %v", err)
+			}
+			if _, err := f.markUnavailable.Execute(f.ctx, technicianID); err != nil {
+				t.Fatalf("mark technician unavailable: %v", err)
+			}
+			assertJobStatus(t, f, jobID, status)
+			if got := f.activeAssignmentsForTechnician(t, technicianID); got != 0 {
+				t.Errorf("active assignments for unavailable technician = %d, want 0", got)
+			}
+		})
 	}
 }
 

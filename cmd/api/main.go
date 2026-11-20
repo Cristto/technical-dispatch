@@ -125,7 +125,7 @@ func run() error {
 	}()
 	// Construct application use cases with their repository dependencies. The
 	// HTTP layer calls these use cases and does not perform SQL operations itself.
-	technicianRepository := postgresadapter.NewTechnicianRepository(queries)
+	technicianRepository := postgresadapter.NewTechnicianRepository(dbPool, queries)
 	// These UC01 use cases notify UC03.3 after successful persistence; the
 	// scheduler coalesces those notifications into recovery scans.
 	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository, recoveryScheduler)

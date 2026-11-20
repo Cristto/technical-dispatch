@@ -41,6 +41,9 @@ func (*registerRepositoryStub) UpdateLocation(context.Context, string, float64, 
 func (*registerRepositoryStub) UpdateAvailability(context.Context, string, bool) (domain.Technician, error) {
 	return domain.Technician{}, nil
 }
+func (*registerRepositoryStub) MarkUnavailable(context.Context, string) (domain.Technician, error) {
+	return domain.Technician{}, nil
+}
 
 func (*registerRepositoryStub) List(context.Context, *string, *bool) ([]domain.Technician, error) {
 	return nil, nil
@@ -113,6 +116,9 @@ func (*locationHandlerRepositoryStub) Register(context.Context, domain.Technicia
 func (*locationHandlerRepositoryStub) UpdateAvailability(context.Context, string, bool) (domain.Technician, error) {
 	return domain.Technician{}, nil
 }
+func (*locationHandlerRepositoryStub) MarkUnavailable(context.Context, string) (domain.Technician, error) {
+	return domain.Technician{}, nil
+}
 func (*locationHandlerRepositoryStub) List(context.Context, *string, *bool) ([]domain.Technician, error) {
 	return nil, nil
 }
@@ -172,6 +178,9 @@ func (*availabilityHandlerRepositoryStub) Register(context.Context, domain.Techn
 	return domain.Technician{}, nil
 }
 func (*availabilityHandlerRepositoryStub) UpdateLocation(context.Context, string, float64, float64) (domain.Technician, error) {
+	return domain.Technician{}, nil
+}
+func (*availabilityHandlerRepositoryStub) MarkUnavailable(context.Context, string) (domain.Technician, error) {
 	return domain.Technician{}, nil
 }
 func (*availabilityHandlerRepositoryStub) List(context.Context, *string, *bool) ([]domain.Technician, error) {
@@ -239,6 +248,9 @@ func (*listHandlerRepositoryStub) UpdateLocation(context.Context, string, float6
 	return domain.Technician{}, nil
 }
 func (*listHandlerRepositoryStub) UpdateAvailability(context.Context, string, bool) (domain.Technician, error) {
+	return domain.Technician{}, nil
+}
+func (*listHandlerRepositoryStub) MarkUnavailable(context.Context, string) (domain.Technician, error) {
 	return domain.Technician{}, nil
 }
 

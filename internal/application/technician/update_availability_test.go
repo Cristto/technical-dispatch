@@ -29,6 +29,10 @@ func (*availabilityRepositoryStub) UpdateLocation(context.Context, string, float
 	return technician.Technician{}, nil
 }
 
+func (*availabilityRepositoryStub) MarkUnavailable(context.Context, string) (technician.Technician, error) {
+	return technician.Technician{}, nil
+}
+
 func (*availabilityRepositoryStub) List(context.Context, *string, *bool) ([]technician.Technician, error) {
 	return nil, nil
 }

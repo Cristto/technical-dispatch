@@ -12,5 +12,6 @@ type TechnicianRepository interface {
 	Register(ctx context.Context, technician technician.Technician) (technician.Technician, error)
 	UpdateLocation(ctx context.Context, id string, latitude, longitude float64) (technician.Technician, error)
 	UpdateAvailability(ctx context.Context, id string, acceptingJobs bool) (technician.Technician, error)
+	MarkUnavailable(ctx context.Context, id string) (technician.Technician, error)
 	List(ctx context.Context, statusFilter *string, acceptingJobsFilter *bool) ([]technician.Technician, error)
 }
