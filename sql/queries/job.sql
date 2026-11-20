@@ -83,6 +83,12 @@ FROM jobs
 WHERE id = sqlc.arg(job_id)
 FOR UPDATE;
 
+-- name: CountActiveJobAssignments :one
+SELECT count(*)::bigint
+FROM assignments
+WHERE job_id = sqlc.arg(job_id)
+  AND released_at IS NULL;
+
 -- name: LockEligibleTechniciansForJob :many
 SELECT t.id
 FROM technicians AS t
@@ -97,7 +103,7 @@ ORDER BY
       * POWER(SIN(RADIANS(t.longitude - sqlc.arg(longitude)) / 2), 2)
   ))) ASC,
   t.id ASC
-LIMIT sqlc.arg(required_technicians)
+LIMIT sqlc.arg(technicians_needed)
 FOR UPDATE OF t SKIP LOCKED;
 
 -- name: CreateAssignment :exec

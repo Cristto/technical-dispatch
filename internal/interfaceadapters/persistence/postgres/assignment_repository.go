@@ -9,6 +9,7 @@ import (
 	jobdomain "github.com/Cristto/technical-dispatch/internal/domain/job"
 	db "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres/generated"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -74,19 +75,34 @@ func (r *AssignmentRepository) AssignTechnicians(ctx context.Context, id string)
 		return job, nil
 	}
 
-	// Lock eligible technicians (SELECT ... FOR UPDATE) based on the job's
-	// location and technician count requirement. This prevents other workers
-	// from grabbing the same technicians concurrently.
-	technicianIDs, err := queries.LockEligibleTechniciansForJob(ctx, db.LockEligibleTechniciansForJobParams{
-		Latitude:            jobRecord.Latitude,
-		Longitude:           jobRecord.Longitude,
-		RequiredTechnicians: jobRecord.RequiredTechnicians,
-	})
+	// Preserve active reservations and request only the number of technicians
+	// still needed to staff the job.
+	activeAssignments, err := queries.CountActiveJobAssignments(ctx, jobID)
 	if err != nil {
-		return jobdomain.Job{}, fmt.Errorf("assignment: lock eligible technicians: %w", err)
+		return jobdomain.Job{}, fmt.Errorf("assignment: count active assignments: %w", err)
 	}
-	// If there are not enough eligible technicians, roll back and return.
-	if len(technicianIDs) < int(jobRecord.RequiredTechnicians) {
+	techniciansNeeded := int64(jobRecord.RequiredTechnicians) - activeAssignments
+	if techniciansNeeded < 0 {
+		techniciansNeeded = 0
+	}
+
+	var technicianIDs []pgtype.UUID
+	if techniciansNeeded > 0 {
+		// Lock eligible technicians (SELECT ... FOR UPDATE) based on the job's
+		// location and missing technician count. This prevents other workers
+		// from grabbing the same technicians concurrently.
+		technicianIDs, err = queries.LockEligibleTechniciansForJob(ctx, db.LockEligibleTechniciansForJobParams{
+			Latitude:          jobRecord.Latitude,
+			Longitude:         jobRecord.Longitude,
+			TechniciansNeeded: int32(techniciansNeeded),
+		})
+		if err != nil {
+			return jobdomain.Job{}, fmt.Errorf("assignment: lock eligible technicians: %w", err)
+		}
+	}
+	// If there are not enough replacements, roll back without changing the
+	// pending job or any active assignment.
+	if int64(len(technicianIDs)) < techniciansNeeded {
 		if err := tx.Rollback(context.Background()); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
 			return jobdomain.Job{}, fmt.Errorf("assignment: roll back incomplete reservation: %w", err)
 		}

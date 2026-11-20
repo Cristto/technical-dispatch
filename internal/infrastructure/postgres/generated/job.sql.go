@@ -67,6 +67,20 @@ func (q *Queries) CompleteJob(ctx context.Context, jobID pgtype.UUID) (Job, erro
 	return i, err
 }
 
+const countActiveJobAssignments = `-- name: CountActiveJobAssignments :one
+SELECT count(*)::bigint
+FROM assignments
+WHERE job_id = $1
+  AND released_at IS NULL
+`
+
+func (q *Queries) CountActiveJobAssignments(ctx context.Context, jobID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveJobAssignments, jobID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createAssignment = `-- name: CreateAssignment :exec
 INSERT INTO assignments (job_id, technician_id)
 VALUES ($1, $2)
@@ -250,13 +264,13 @@ FOR UPDATE OF t SKIP LOCKED
 `
 
 type LockEligibleTechniciansForJobParams struct {
-	Latitude            float64
-	Longitude           float64
-	RequiredTechnicians int32
+	Latitude          float64
+	Longitude         float64
+	TechniciansNeeded int32
 }
 
 func (q *Queries) LockEligibleTechniciansForJob(ctx context.Context, arg LockEligibleTechniciansForJobParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, lockEligibleTechniciansForJob, arg.Latitude, arg.Longitude, arg.RequiredTechnicians)
+	rows, err := q.db.Query(ctx, lockEligibleTechniciansForJob, arg.Latitude, arg.Longitude, arg.TechniciansNeeded)
 	if err != nil {
 		return nil, err
 	}
