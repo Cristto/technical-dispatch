@@ -32,6 +32,12 @@ func KafkaTechnicianTopic() (string, error) {
 	return valueFromEnvOrDotEnv("KAFKA_TECHNICIAN_TOPIC")
 }
 
+// KafkaJobTopic returns KAFKA_JOB_TOPIC from the process environment, falling
+// back to the project .env file.
+func KafkaJobTopic() (string, error) {
+	return valueFromEnvOrDotEnv("KAFKA_JOB_TOPIC")
+}
+
 func DispatcherSettings() (workers, queueSize int, err error) {
 	workers, err = positiveIntFromEnv("DISPATCHER_WORKERS", 4)
 	if err != nil {

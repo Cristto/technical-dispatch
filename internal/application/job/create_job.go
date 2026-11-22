@@ -24,6 +24,14 @@ func NewCreateJob(repository JobRepository) *CreateJob {
 }
 
 func (uc *CreateJob) Execute(ctx context.Context, input CreateJobInput) (domain.Job, error) {
+	job, err := pendingJob(input)
+	if err != nil {
+		return domain.Job{}, err
+	}
+	return uc.repository.Create(ctx, job)
+}
+
+func pendingJob(input CreateJobInput) (domain.Job, error) {
 	job := domain.Job{
 		Latitude:            input.Latitude,
 		Longitude:           input.Longitude,
@@ -34,5 +42,5 @@ func (uc *CreateJob) Execute(ctx context.Context, input CreateJobInput) (domain.
 	if err := job.Validate(); err != nil {
 		return domain.Job{}, err
 	}
-	return uc.repository.Create(ctx, job)
+	return job, nil
 }

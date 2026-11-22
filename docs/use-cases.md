@@ -109,7 +109,7 @@ The transaction should be kept short: no long-running external work while techni
 | UC04.1 | Technician Breakdown (`technician.unavailable`) | Consume the event from `technician.events` and invoke `MarkUnavailable`; if the technician has an active assignment, record the interruption and return the job to pending. |
 | UC04.2 | External Job Created (`job.created`) | Create a job from an external system and submit it to the same assignment flow as an HTTP-created job. |
 
-**Topics:** `KAFKA_TECHNICIAN_TOPIC` (configured as `technician.events`) and `KAFKA_JOB_TOPIC` (configured as `job.events`). The event type `technician.unavailable` is carried in the technician topic envelope.
+**Topics:** `KAFKA_TECHNICIAN_TOPIC` (configured as `technician.events`) and `KAFKA_JOB_TOPIC` (configured as `job.events`). Each topic carries its event type in the envelope.
 
 UC04.1 uses this envelope:
 
@@ -125,6 +125,23 @@ UC04.1 uses this envelope:
 ```
 
 **Rules:** `eventId` is a non-empty producer identifier, `occurredAt` is RFC3339, and `technicianId` is a UUID. UC04.1 reuses the idempotency of `MarkUnavailable`; it does not add a separate processed-event marker or change UC03. Ignore and commit other event types. Log and commit malformed or permanently invalid events. Commit a valid event only after `MarkUnavailable` succeeds. Retry temporary processing and commit errors with bounded exponential backoff, keeping the current message in hand so later messages are not processed first. Process one message at a time.
+
+UC04.2 uses this envelope on `KAFKA_JOB_TOPIC`:
+
+```json
+{
+  "eventId": "evt-002",
+  "eventType": "job.created",
+  "occurredAt": "2026-11-20T18:30:00Z",
+  "data": {
+    "latitude": 40.4168,
+    "longitude": -3.7038,
+    "requiredTechnicians": 2
+  }
+}
+```
+
+`eventId` must be non-empty and no longer than 255 characters. Job fields follow UC02 validation. Create the job and its `(topic, eventId)` processed-event record in one PostgreSQL transaction. On redelivery, return the job already associated with that event and resubmit its ID to the dispatcher before committing the Kafka offset. Other event types are ignored and committed; malformed or permanently invalid events are logged and committed. Temporary processing and commit errors retry the current message with bounded exponential backoff.
 
 ## 7. Python simulator (separate from backend use cases)
 

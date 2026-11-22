@@ -40,6 +40,57 @@ func (r *JobRepository) Create(ctx context.Context, job domain.Job) (domain.Job,
 	return jobFromRecord(record), nil
 }
 
+func (r *JobRepository) CreateFromEvent(ctx context.Context, topic, eventID string, job domain.Job) (domain.Job, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Job{}, fmt.Errorf("create job from event: begin transaction: %w", err)
+	}
+	finished := false
+	defer func() {
+		if !finished {
+			_ = tx.Rollback(context.Background())
+		}
+	}()
+	queries := r.queries.WithTx(tx)
+
+	record, err := queries.CreateJob(ctx, db.CreateJobParams{
+		Latitude:            job.Latitude,
+		Longitude:           job.Longitude,
+		RequiredTechnicians: int32(job.RequiredTechnicians),
+	})
+	if err != nil {
+		return domain.Job{}, fmt.Errorf("create job from event: create job: %w", err)
+	}
+
+	jobID := record.ID
+	_, err = queries.RecordProcessedJobEvent(ctx, db.RecordProcessedJobEventParams{
+		Topic:   topic,
+		EventID: eventID,
+		JobID:   jobID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Another delivery already committed this event. Return its job so the
+		// caller can safely resubmit it to the dispatcher before committing Kafka.
+		existing, lookupErr := queries.GetJobForProcessedEvent(ctx, db.GetJobForProcessedEventParams{
+			Topic:   topic,
+			EventID: eventID,
+		})
+		if lookupErr != nil {
+			return domain.Job{}, fmt.Errorf("create job from event: load duplicate job: %w", lookupErr)
+		}
+		return jobFromRecord(existing), nil
+	}
+	if err != nil {
+		return domain.Job{}, fmt.Errorf("create job from event: record processed event: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Job{}, fmt.Errorf("create job from event: commit transaction: %w", err)
+	}
+	finished = true
+	return jobFromRecord(record), nil
+}
+
 func (r *JobRepository) Get(ctx context.Context, id string) (domain.Job, error) {
 	var jobID pgtype.UUID
 	if err := jobID.Scan(id); err != nil {

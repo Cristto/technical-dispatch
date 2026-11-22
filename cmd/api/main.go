@@ -59,6 +59,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	jobTopic, err := config.KafkaJobTopic()
+	if err != nil {
+		return err
+	}
 
 	// Bound startup time so connecting to an unavailable dependency cannot hang
 	// application startup indefinitely.
@@ -142,6 +146,26 @@ func run() error {
 		return err
 	}
 	technicianEventConsumer := kafkaadapter.NewTechnicianUnavailableConsumer(kafkaReader, technicianEventHandler, slog.Default())
+	submitJob := func(ctx context.Context, jobID string) (bool, error) {
+		if err := jobDispatcher.Submit(ctx, jobID); err != nil {
+			if errors.Is(err, dispatcher.ErrQueueFull) {
+				return false, nil
+			}
+			return false, err
+		}
+		return true, nil
+	}
+	jobEventHandler := kafkaadapter.NewJobCreatedHandler(
+		appjob.NewCreateJobFromEvent(jobRepository),
+		submitJob,
+		jobTopic,
+	)
+	jobKafkaReader, err := kafkaconn.NewReader(kafkaBrokers, jobTopic, kafkaConsumerGroup)
+	if err != nil {
+		_ = technicianEventConsumer.Close()
+		return err
+	}
+	jobEventConsumer := kafkaadapter.NewJobCreatedConsumer(jobKafkaReader, jobEventHandler, slog.Default())
 	// These UC01 use cases notify UC03.3 after successful persistence; the
 	// scheduler coalesces those notifications into recovery scans.
 	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository, recoveryScheduler)
@@ -187,19 +211,33 @@ func run() error {
 	consumerCtx, stopConsumer := context.WithCancel(ctx)
 	consumerDone := make(chan struct{})
 	var consumerErr error
+	jobConsumerDone := make(chan struct{})
+	var jobConsumerErr error
 	go func() {
 		consumerErr = technicianEventConsumer.Run(consumerCtx)
 		close(consumerDone)
+	}()
+	go func() {
+		jobConsumerErr = jobEventConsumer.Run(consumerCtx)
+		close(jobConsumerDone)
 	}()
 	defer func() {
 		stopConsumer()
 		if err := technicianEventConsumer.Close(); err != nil {
 			log.Printf("Kafka technician consumer close: %v", err)
 		}
+		if err := jobEventConsumer.Close(); err != nil {
+			log.Printf("Kafka job consumer close: %v", err)
+		}
 		select {
 		case <-consumerDone:
 		case <-time.After(5 * time.Second):
 			log.Printf("Kafka technician consumer did not stop before timeout")
+		}
+		select {
+		case <-jobConsumerDone:
+		case <-time.After(5 * time.Second):
+			log.Printf("Kafka job consumer did not stop before timeout")
 		}
 	}()
 
@@ -211,7 +249,7 @@ func run() error {
 		serverErrors <- server.ListenAndServe()
 	}()
 
-	log.Println("HTTP server listening on :8080; Kafka technician consumer started")
+	log.Println("HTTP server listening on :8080; Kafka consumers started")
 
 	// Keep serving until shutdown is requested or the HTTP server exits on error.
 	select {
@@ -226,6 +264,13 @@ func run() error {
 				return fmt.Errorf("Kafka technician consumer: %w", consumerErr)
 			}
 			return errors.New("Kafka technician consumer stopped unexpectedly")
+		}
+	case <-jobConsumerDone:
+		if ctx.Err() == nil {
+			if jobConsumerErr != nil {
+				return fmt.Errorf("Kafka job consumer: %w", jobConsumerErr)
+			}
+			return errors.New("Kafka job consumer stopped unexpectedly")
 		}
 	}
 

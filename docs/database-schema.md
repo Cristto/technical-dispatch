@@ -49,13 +49,15 @@ erDiagram
         varchar release_reason
     }
     PROCESSED_EVENTS {
-        uuid event_id PK
+        varchar topic PK
+        varchar event_id PK
+        uuid job_id FK UNIQUE
         varchar topic
         timestamptz processed_at
     }
 ```
 
-`processed_events` is independent of the domain relationships: it tracks Kafka message processing, not a permanent foreign key to a particular technician or job. Jobs and technicians form a **many-to-many historical relationship** through `assignments`. A technician may have **at most one active assignment** at a time.
+`processed_events` tracks idempotent external job creation and references its resulting job. Jobs and technicians form a **many-to-many historical relationship** through `assignments`. A technician may have **at most one active assignment** at a time.
 
 ## 3. Tables
 
@@ -157,16 +159,17 @@ Provides Kafka consumer idempotency. Each consumed event has a unique identifier
 
 | Column | PostgreSQL type | Constraints / default | Purpose |
 |---|---|---|---|
-| `event_id` | `UUID` | PK | Unique Kafka event ID |
-| `topic` | `VARCHAR(150)` | NOT NULL | Source topic |
+| `topic` | `VARCHAR(150)` | PK part | Source topic |
+| `event_id` | `VARCHAR(255)` | PK part | Producer event identifier |
+| `job_id` | `UUID` | NOT NULL, UNIQUE, FK to `jobs.id` | Job created from this event |
 | `processed_at` | `TIMESTAMPTZ` | NOT NULL, `DEFAULT NOW()` | Successful processing time |
 
 **Rules**
 
-- UC04.1 does not require a `processed_events` marker: it delegates duplicate safety to the idempotent `MarkUnavailable` operation. Events whose application operation is not intrinsically idempotent (including the planned `job.created` event) must insert the `event_id` marker and change domain state in **the same PostgreSQL transaction**.
-- An existing `event_id` means the event has already been handled; do not repeat its effects.
+- UC04.1 does not require a `processed_events` marker: it delegates duplicate safety to the idempotent `MarkUnavailable` operation. UC04.2 inserts its `(topic, event_id)` marker and creates the job in **the same PostgreSQL transaction**.
+- An existing `(topic, event_id)` means the job was already created; return its `job_id` so the consumer can safely retry dispatcher submission.
 - Commit/acknowledge an event offset only after its application operation succeeds (including a successfully detected duplicate).
-- If event IDs are globally unique, `event_id` is sufficient as the primary key. If uniqueness is only guaranteed per producer/topic, change this to a composite key such as `(topic, event_id)`.
+- The composite key scopes producer event identifiers to their source topic.
 - An external job event must create its job exactly once even after Kafka redelivery.
 
 ## 4. Relationships and integrity
@@ -177,7 +180,7 @@ Provides Kafka consumer idempotency. Each consumed event has a unique identifier
 | Job → Assignments | 1:N historically | `assignments.job_id` FK |
 | Technician → Active assignments | 1:0..1 | Unique partial index on `technician_id WHERE released_at IS NULL` |
 | Job → Active assignments | 1:0..N | Application transaction ensures exact required count when assigned |
-| Processed event → Domain entities | No required FK | Consumer application transaction ties event processing to state changes |
+| Processed event → Job | 1:1 | `processed_events.job_id` FK and unique constraint |
 
 An assignment belongs to **one** technician and **one** job. A technician can participate in many jobs over time, and a job can involve multiple technicians and multiple recorded assignment rounds.
 

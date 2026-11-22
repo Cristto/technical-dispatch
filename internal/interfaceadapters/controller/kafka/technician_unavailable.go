@@ -18,7 +18,7 @@ const technicianUnavailableEventType = "technician.unavailable"
 var (
 	// ErrInvalidEvent marks a permanently invalid event that can be logged and committed.
 	ErrInvalidEvent = errors.New("invalid technician event")
-	// ErrIgnoredEvent marks a valid event type this UC04.1 consumer does not handle.
+	// ErrIgnoredEvent marks a valid event type this consumer does not handle.
 	ErrIgnoredEvent = errors.New("ignored event type")
 )
 

@@ -3,6 +3,20 @@ INSERT INTO jobs (latitude, longitude, required_technicians, status)
 VALUES (sqlc.arg(latitude), sqlc.arg(longitude), sqlc.arg(required_technicians), 'PENDING')
 RETURNING id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at;
 
+-- name: RecordProcessedJobEvent :one
+INSERT INTO processed_events (topic, event_id, job_id)
+VALUES (sqlc.arg(topic), sqlc.arg(event_id), sqlc.arg(job_id))
+ON CONFLICT (topic, event_id) DO NOTHING
+RETURNING job_id;
+
+-- name: GetJobForProcessedEvent :one
+SELECT j.id, j.latitude, j.longitude, j.required_technicians, j.status,
+       j.created_at, j.updated_at, j.started_at, j.completed_at, j.cancelled_at
+FROM jobs AS j
+JOIN processed_events AS e ON e.job_id = j.id
+WHERE e.topic = sqlc.arg(topic)
+  AND e.event_id = sqlc.arg(event_id);
+
 -- name: GetJob :one
 SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
 FROM jobs

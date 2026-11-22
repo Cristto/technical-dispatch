@@ -39,14 +39,20 @@ func NewTechnicianUnavailableConsumer(reader MessageReader, handler *TechnicianU
 
 // Run reads, processes, and commits messages until the context is cancelled.
 func (c *TechnicianUnavailableConsumer) Run(ctx context.Context) error {
+	return runConsumer(ctx, c.reader, c.handler.Handle, "technician event", c.logger)
+}
+
+type eventHandler func(context.Context, []byte) error
+
+func runConsumer(ctx context.Context, reader MessageReader, handler eventHandler, eventName string, logger *slog.Logger) error {
 	backoff := initialRetryBackoff
 	for {
-		message, err := c.reader.FetchMessage(ctx)
+		message, err := reader.FetchMessage(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			c.logger.Error("fetch technician event failed; retrying", "error", err)
+			logger.Error("fetch Kafka event failed; retrying", "event_type", eventName, "error", err)
 			if !waitForRetry(ctx, backoff) {
 				return nil
 			}
@@ -56,19 +62,19 @@ func (c *TechnicianUnavailableConsumer) Run(ctx context.Context) error {
 		backoff = initialRetryBackoff
 
 		for {
-			err := c.handler.Handle(ctx, message.Value)
+			err := handler(ctx, message.Value)
 			switch {
 			case err == nil:
 				// Processing succeeded; proceed to the synchronous offset commit.
 			case errors.Is(err, ErrIgnoredEvent):
-				c.logger.Debug("ignoring technician topic event", "topic", message.Topic, "partition", message.Partition, "offset", message.Offset, "error", err)
+				logger.Debug("ignoring Kafka topic event", "event_type", eventName, "topic", message.Topic, "partition", message.Partition, "offset", message.Offset, "error", err)
 			case errors.Is(err, ErrInvalidEvent):
-				c.logger.Warn("rejecting invalid technician event", "topic", message.Topic, "partition", message.Partition, "offset", message.Offset, "error", err)
+				logger.Warn("rejecting invalid Kafka event", "event_type", eventName, "topic", message.Topic, "partition", message.Partition, "offset", message.Offset, "error", err)
 			default:
 				if ctx.Err() != nil {
 					return nil
 				}
-				c.logger.Error("process technician event failed; retrying without committing offset", "topic", message.Topic, "partition", message.Partition, "offset", message.Offset, "error", err)
+				logger.Error("process Kafka event failed; retrying without committing offset", "event_type", eventName, "topic", message.Topic, "partition", message.Partition, "offset", message.Offset, "error", err)
 				if !waitForRetry(ctx, backoff) {
 					return nil
 				}
@@ -79,14 +85,14 @@ func (c *TechnicianUnavailableConsumer) Run(ctx context.Context) error {
 		}
 
 		for {
-			if err := c.reader.CommitMessages(ctx, message); err == nil {
+			if err := reader.CommitMessages(ctx, message); err == nil {
 				backoff = initialRetryBackoff
 				break
 			} else {
 				if ctx.Err() != nil {
 					return nil
 				}
-				c.logger.Error("commit technician event offset failed; retrying", "topic", message.Topic, "partition", message.Partition, "offset", message.Offset, "error", err)
+				logger.Error("commit Kafka event offset failed; retrying", "event_type", eventName, "topic", message.Topic, "partition", message.Partition, "offset", message.Offset, "error", err)
 				if !waitForRetry(ctx, backoff) {
 					return nil
 				}

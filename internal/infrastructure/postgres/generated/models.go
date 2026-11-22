@@ -30,6 +30,13 @@ type Job struct {
 	CancelledAt         pgtype.Timestamptz
 }
 
+type ProcessedEvent struct {
+	Topic       string
+	EventID     string
+	JobID       pgtype.UUID
+	ProcessedAt pgtype.Timestamptz
+}
+
 type Technician struct {
 	ID            pgtype.UUID
 	Name          string

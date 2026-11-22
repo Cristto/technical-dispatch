@@ -150,6 +150,38 @@ func (q *Queries) GetJob(ctx context.Context, id pgtype.UUID) (Job, error) {
 	return i, err
 }
 
+const getJobForProcessedEvent = `-- name: GetJobForProcessedEvent :one
+SELECT j.id, j.latitude, j.longitude, j.required_technicians, j.status,
+       j.created_at, j.updated_at, j.started_at, j.completed_at, j.cancelled_at
+FROM jobs AS j
+JOIN processed_events AS e ON e.job_id = j.id
+WHERE e.topic = $1
+  AND e.event_id = $2
+`
+
+type GetJobForProcessedEventParams struct {
+	Topic   string
+	EventID string
+}
+
+func (q *Queries) GetJobForProcessedEvent(ctx context.Context, arg GetJobForProcessedEventParams) (Job, error) {
+	row := q.db.QueryRow(ctx, getJobForProcessedEvent, arg.Topic, arg.EventID)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.Latitude,
+		&i.Longitude,
+		&i.RequiredTechnicians,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
 const listJobs = `-- name: ListJobs :many
 SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
 FROM jobs
@@ -383,6 +415,26 @@ func (q *Queries) MarkTechnicianBusy(ctx context.Context, technicianID pgtype.UU
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const recordProcessedJobEvent = `-- name: RecordProcessedJobEvent :one
+INSERT INTO processed_events (topic, event_id, job_id)
+VALUES ($1, $2, $3)
+ON CONFLICT (topic, event_id) DO NOTHING
+RETURNING job_id
+`
+
+type RecordProcessedJobEventParams struct {
+	Topic   string
+	EventID string
+	JobID   pgtype.UUID
+}
+
+func (q *Queries) RecordProcessedJobEvent(ctx context.Context, arg RecordProcessedJobEventParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, recordProcessedJobEvent, arg.Topic, arg.EventID, arg.JobID)
+	var job_id pgtype.UUID
+	err := row.Scan(&job_id)
+	return job_id, err
 }
 
 const releaseJobAssignments = `-- name: ReleaseJobAssignments :many
