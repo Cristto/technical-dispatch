@@ -20,6 +20,18 @@ func KafkaBrokers() (string, error) {
 	return valueFromEnvOrDotEnv("KAFKA_BROKERS")
 }
 
+// KafkaConsumerGroup returns KAFKA_CONSUMER_GROUP from the process environment,
+// falling back to the project .env file.
+func KafkaConsumerGroup() (string, error) {
+	return valueFromEnvOrDotEnv("KAFKA_CONSUMER_GROUP")
+}
+
+// KafkaTechnicianTopic returns KAFKA_TECHNICIAN_TOPIC from the process
+// environment, falling back to the project .env file.
+func KafkaTechnicianTopic() (string, error) {
+	return valueFromEnvOrDotEnv("KAFKA_TECHNICIAN_TOPIC")
+}
+
 func DispatcherSettings() (workers, queueSize int, err error) {
 	workers, err = positiveIntFromEnv("DISPATCHER_WORKERS", 4)
 	if err != nil {

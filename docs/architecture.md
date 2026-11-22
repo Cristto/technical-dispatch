@@ -24,12 +24,13 @@ cmd/api
 - `internal/interfaceadapters/persistence/postgres`: PostgreSQL repository
   implementation and translation between domain entities and generated records.
 - `internal/infrastructure/postgres`: connection pool setup and sqlc-generated code.
-- `internal/infrastructure/kafka`: Kafka connection and publishing infrastructure.
+- `internal/infrastructure/kafka`: kafka-go reader configuration and Kafka publishing infrastructure.
+- `internal/interfaceadapters/controller/kafka`: event envelope validation and adaptation to application use cases; Kafka consumer offsets are committed only after successful processing or terminal rejection.
 - `internal/runtime/dispatcher`: bounded transient queue, worker pool, fan-out / fan-in,
   backpressure, cancellation, and graceful worker shutdown. Queue messages remain
   transient; PostgreSQL is the durable source of truth.
 - `internal/application/recovery` and `internal/runtime/recovery`: bounded pending-job
-  queries and submission policy, plus startup, periodic, and availability-triggered scans.
+queries and submission policy, plus startup, periodic, and availability-triggered scans.
 
 Technician HTTP routes are composed in `cmd/api/main.go` using constructor injection.
 The same PostgreSQL repository instance is shared by all technician use cases. Keep

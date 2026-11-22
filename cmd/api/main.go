@@ -20,6 +20,7 @@ import (
 	postgresconn "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres"
 	sqlcdb "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres/generated"
 	httpadapter "github.com/Cristto/technical-dispatch/internal/interfaceadapters/controller/http"
+	kafkaadapter "github.com/Cristto/technical-dispatch/internal/interfaceadapters/controller/kafka"
 	postgresadapter "github.com/Cristto/technical-dispatch/internal/interfaceadapters/persistence/postgres"
 	"github.com/Cristto/technical-dispatch/internal/runtime/dispatcher"
 	recoveryruntime "github.com/Cristto/technical-dispatch/internal/runtime/recovery"
@@ -47,6 +48,14 @@ func run() error {
 		return err
 	}
 	kafkaBrokers, err := config.KafkaBrokers()
+	if err != nil {
+		return err
+	}
+	kafkaConsumerGroup, err := config.KafkaConsumerGroup()
+	if err != nil {
+		return err
+	}
+	technicianTopic, err := config.KafkaTechnicianTopic()
 	if err != nil {
 		return err
 	}
@@ -126,6 +135,13 @@ func run() error {
 	// Construct application use cases with their repository dependencies. The
 	// HTTP layer calls these use cases and does not perform SQL operations itself.
 	technicianRepository := postgresadapter.NewTechnicianRepository(dbPool, queries)
+	markTechnicianUnavailable := apptechnician.NewMarkUnavailable(technicianRepository)
+	technicianEventHandler := kafkaadapter.NewTechnicianUnavailableHandler(markTechnicianUnavailable)
+	kafkaReader, err := kafkaconn.NewReader(kafkaBrokers, technicianTopic, kafkaConsumerGroup)
+	if err != nil {
+		return err
+	}
+	technicianEventConsumer := kafkaadapter.NewTechnicianUnavailableConsumer(kafkaReader, technicianEventHandler, slog.Default())
 	// These UC01 use cases notify UC03.3 after successful persistence; the
 	// scheduler coalesces those notifications into recovery scans.
 	registerTechnician := apptechnician.NewRegisterTechnician(technicianRepository, recoveryScheduler)
@@ -168,13 +184,24 @@ func run() error {
 	// ReadHeaderTimeout limits how long a client can take to send request headers.
 	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
-	// Establish the Kafka connection used by event processing. It is closed
-	// automatically when run returns.
-	kafkaConn, err := kafkaconn.Connect(connectCtx, kafkaBrokers)
-	if err != nil {
-		return err
-	}
-	defer kafkaConn.Close()
+	consumerCtx, stopConsumer := context.WithCancel(ctx)
+	consumerDone := make(chan struct{})
+	var consumerErr error
+	go func() {
+		consumerErr = technicianEventConsumer.Run(consumerCtx)
+		close(consumerDone)
+	}()
+	defer func() {
+		stopConsumer()
+		if err := technicianEventConsumer.Close(); err != nil {
+			log.Printf("Kafka technician consumer close: %v", err)
+		}
+		select {
+		case <-consumerDone:
+		case <-time.After(5 * time.Second):
+			log.Printf("Kafka technician consumer did not stop before timeout")
+		}
+	}()
 
 	// ListenAndServe runs in a goroutine so run can also wait for the termination
 	// signal. The buffered channel lets the goroutine report its result without
@@ -184,7 +211,7 @@ func run() error {
 		serverErrors <- server.ListenAndServe()
 	}()
 
-	log.Println("HTTP server listening on :8080; PostgreSQL and Kafka connections established")
+	log.Println("HTTP server listening on :8080; Kafka technician consumer started")
 
 	// Keep serving until shutdown is requested or the HTTP server exits on error.
 	select {
@@ -192,6 +219,13 @@ func run() error {
 	case err := <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("http server: %w", err)
+		}
+	case <-consumerDone:
+		if ctx.Err() == nil {
+			if consumerErr != nil {
+				return fmt.Errorf("Kafka technician consumer: %w", consumerErr)
+			}
+			return errors.New("Kafka technician consumer stopped unexpectedly")
 		}
 	}
 

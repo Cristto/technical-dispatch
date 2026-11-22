@@ -163,9 +163,9 @@ Provides Kafka consumer idempotency. Each consumed event has a unique identifier
 
 **Rules**
 
-- For both `technician.unavailable` and `job.created`, insert the `event_id` marker and change domain state in **the same PostgreSQL transaction**.
+- UC04.1 does not require a `processed_events` marker: it delegates duplicate safety to the idempotent `MarkUnavailable` operation. Events whose application operation is not intrinsically idempotent (including the planned `job.created` event) must insert the `event_id` marker and change domain state in **the same PostgreSQL transaction**.
 - An existing `event_id` means the event has already been handled; do not repeat its effects.
-- Commit/acknowledge the Kafka offset only after the database transaction commits (including a successfully detected duplicate).
+- Commit/acknowledge an event offset only after its application operation succeeds (including a successfully detected duplicate).
 - If event IDs are globally unique, `event_id` is sufficient as the primary key. If uniqueness is only guaranteed per producer/topic, change this to a composite key such as `(topic, event_id)`.
 - An external job event must create its job exactly once even after Kafka redelivery.
 

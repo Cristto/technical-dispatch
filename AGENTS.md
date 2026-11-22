@@ -10,7 +10,7 @@ All comments in the code must be written in **English**.
 - Keep business logic independent of infrastructure.
 - Use Go idioms, explicit error handling and constructor injection.
 - Use PostgreSQL with pgx/v5 and sqlc, without ORM.
-- Use Kafka with franz-go.
+- Use Kafka with kafka-go.
 - Avoid unnecessary interfaces, abstractions and dependencies.
 
 ## Implementation

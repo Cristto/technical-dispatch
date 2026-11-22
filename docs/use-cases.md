@@ -106,12 +106,25 @@ The transaction should be kept short: no long-running external work while techni
 
 | ID | Event / use case | Behaviour |
 |---|---|---|
-| UC04.1 | Technician Breakdown (`technician.unavailable`) | Mark a technician unavailable; if they have an active assignment, record the interruption and request reassignment. |
+| UC04.1 | Technician Breakdown (`technician.unavailable`) | Consume the event from `technician.events` and invoke `MarkUnavailable`; if the technician has an active assignment, record the interruption and return the job to pending. |
 | UC04.2 | External Job Created (`job.created`) | Create a job from an external system and submit it to the same assignment flow as an HTTP-created job. |
 
-**Topics (initial proposal):** `technician.events` and `job.events`.
+**Topics:** `KAFKA_TECHNICIAN_TOPIC` (configured as `technician.events`) and `KAFKA_JOB_TOPIC` (configured as `job.events`). The event type `technician.unavailable` is carried in the technician topic envelope.
 
-**Rules:** every event has a unique `eventId`; processing must be idempotent. Persist the processed-event marker and relevant state changes transactionally, and acknowledge/commit Kafka offsets only after successful processing. Duplicate deliveries must not create duplicate jobs, cancellations or reassignment effects.
+UC04.1 uses this envelope:
+
+```json
+{
+  "eventId": "evt-001",
+  "eventType": "technician.unavailable",
+  "occurredAt": "2026-11-20T18:30:00Z",
+  "data": {
+    "technicianId": "550e8400-e29b-41d4-a716-446655440000"
+  }
+}
+```
+
+**Rules:** `eventId` is a non-empty producer identifier, `occurredAt` is RFC3339, and `technicianId` is a UUID. UC04.1 reuses the idempotency of `MarkUnavailable`; it does not add a separate processed-event marker or change UC03. Ignore and commit other event types. Log and commit malformed or permanently invalid events. Commit a valid event only after `MarkUnavailable` succeeds. Retry temporary processing and commit errors with bounded exponential backoff, keeping the current message in hand so later messages are not processed first. Process one message at a time.
 
 ## 7. Python simulator (separate from backend use cases)
 

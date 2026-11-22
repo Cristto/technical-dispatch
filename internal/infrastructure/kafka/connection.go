@@ -1,32 +1,34 @@
 package kafka
 
 import (
-	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	kafkago "github.com/segmentio/kafka-go"
 )
 
-// Connect dials the first reachable broker in the comma-separated broker list.
-// The caller owns the returned connection and must close it during shutdown.
-func Connect(ctx context.Context, brokers string) (*kafkago.Conn, error) {
-	addresses := strings.Split(brokers, ",")
-	var failures []error
-	for _, address := range addresses {
-		address = strings.TrimSpace(address)
-		if address == "" {
-			continue
+// NewReader creates a synchronous-commit reader for one topic and consumer group.
+func NewReader(brokers, topic, group string) (*kafkago.Reader, error) {
+	addresses := make([]string, 0)
+	for _, address := range strings.Split(brokers, ",") {
+		if address = strings.TrimSpace(address); address != "" {
+			addresses = append(addresses, address)
 		}
-		conn, err := (&kafkago.Dialer{}).DialContext(ctx, "tcp", address)
-		if err == nil {
-			return conn, nil
-		}
-		failures = append(failures, fmt.Errorf("%s: %w", address, err))
 	}
-	if len(failures) == 0 {
+	if len(addresses) == 0 {
 		return nil, errors.New("kafka: at least one broker address is required")
 	}
-	return nil, fmt.Errorf("kafka: could not connect to any broker: %w", errors.Join(failures...))
+	if strings.TrimSpace(topic) == "" {
+		return nil, errors.New("kafka: topic is required")
+	}
+	if strings.TrimSpace(group) == "" {
+		return nil, errors.New("kafka: consumer group is required")
+	}
+
+	return kafkago.NewReader(kafkago.ReaderConfig{
+		Brokers:        addresses,
+		Topic:          topic,
+		GroupID:        group,
+		CommitInterval: 0,
+	}), nil
 }
