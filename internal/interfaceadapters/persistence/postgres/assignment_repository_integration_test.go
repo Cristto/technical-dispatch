@@ -38,6 +38,7 @@ type assignmentIntegrationFixture struct {
 	updateAvailability *apptechnician.UpdateAvailability
 	markUnavailable    *apptechnician.MarkUnavailable
 	createJob          *appjob.CreateJob
+	createJobFromEvent *appjob.CreateJobFromEvent
 	getJob             *appjob.GetJob
 	assignTechnicians  *appassignment.AssignTechnicians
 }
@@ -87,6 +88,137 @@ func TestMarkTechnicianUnavailableIntegration(t *testing.T) {
 			fixture := newAssignmentIntegrationFixture(t)
 			test.run(t, fixture)
 		})
+	}
+}
+
+// TestCreateJobFromEventIntegration verifies atomic and idempotent UC04.2 persistence.
+func TestCreateJobFromEventIntegration(t *testing.T) {
+	t.Run("duplicate delivery returns the original job", func(t *testing.T) {
+		f := newAssignmentIntegrationFixture(t)
+		first, err := f.createJobFromEvent.Execute(f.ctx, "job.events", "evt-duplicate", appjob.CreateJobInput{
+			Latitude: 40.4, Longitude: -3.7, RequiredTechnicians: 2,
+		})
+		if err != nil {
+			t.Fatalf("create job from event: %v", err)
+		}
+		second, err := f.createJobFromEvent.Execute(f.ctx, "job.events", "evt-duplicate", appjob.CreateJobInput{
+			Latitude: 40.4, Longitude: -3.7, RequiredTechnicians: 2,
+		})
+		if err != nil {
+			t.Fatalf("redeliver job event: %v", err)
+		}
+		if second.ID != first.ID {
+			t.Fatalf("redelivered job ID = %s, want original %s", second.ID, first.ID)
+		}
+		assertProcessedEventCounts(t, f, 1, 1)
+	})
+
+	t.Run("concurrent duplicate deliveries create one job", func(t *testing.T) {
+		f := newAssignmentIntegrationFixture(t)
+		const deliveries = 12
+		var wait sync.WaitGroup
+		jobs := make(chan string, deliveries)
+		errs := make(chan error, deliveries)
+		for range deliveries {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				job, err := f.createJobFromEvent.Execute(f.ctx, "job.events", "evt-concurrent", appjob.CreateJobInput{
+					Latitude: 40.4, Longitude: -3.7, RequiredTechnicians: 2,
+				})
+				if err != nil {
+					errs <- err
+					return
+				}
+				jobs <- job.ID
+			}()
+		}
+		wait.Wait()
+		close(jobs)
+		close(errs)
+		for err := range errs {
+			t.Errorf("create concurrent duplicate: %v", err)
+		}
+		var originalID string
+		for id := range jobs {
+			if originalID == "" {
+				originalID = id
+			} else if id != originalID {
+				t.Errorf("concurrent duplicate job ID = %s, want %s", id, originalID)
+			}
+		}
+		assertProcessedEventCounts(t, f, 1, 1)
+	})
+
+	t.Run("marker failure rolls back job creation", func(t *testing.T) {
+		f := newAssignmentIntegrationFixture(t)
+		_, err := f.createJobFromEvent.Execute(f.ctx, strings.Repeat("t", 151), "evt-rollback", appjob.CreateJobInput{
+			Latitude: 40.4, Longitude: -3.7, RequiredTechnicians: 1,
+		})
+		if err == nil {
+			t.Fatal("CreateJobFromEvent() error = nil, want oversized topic failure")
+		}
+		assertProcessedEventCounts(t, f, 0, 0)
+	})
+
+	t.Run("created job is assigned through the dispatcher", func(t *testing.T) {
+		f := newAssignmentIntegrationFixture(t)
+		f.addTechnician(t, "UC04.2 dispatcher technician", 40.4, -3.7)
+		jobDispatcher, err := dispatcher.New(
+			f.assignTechnicians,
+			dispatcher.Config{Workers: 1, QueueSize: 2},
+			slog.New(slog.NewTextHandler(io.Discard, nil)),
+		)
+		if err != nil {
+			t.Fatalf("create dispatcher: %v", err)
+		}
+		if err := jobDispatcher.Start(f.ctx); err != nil {
+			t.Fatalf("start dispatcher: %v", err)
+		}
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := jobDispatcher.Shutdown(shutdownCtx); err != nil {
+				t.Errorf("stop dispatcher: %v", err)
+			}
+		}()
+
+		created, err := f.createJobFromEvent.Execute(f.ctx, "job.events", "evt-dispatch", appjob.CreateJobInput{
+			Latitude: 40.4, Longitude: -3.7, RequiredTechnicians: 1,
+		})
+		if err != nil {
+			t.Fatalf("create job from event: %v", err)
+		}
+		if err := jobDispatcher.Submit(f.ctx, created.ID); err != nil {
+			t.Fatalf("submit created job: %v", err)
+		}
+
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			assigned, err := f.getJob.Execute(f.ctx, appjob.GetJobInput{ID: created.ID})
+			if err != nil {
+				t.Fatalf("get dispatched job: %v", err)
+			}
+			if assigned.Status == "ASSIGNED" {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("created job was not assigned by UC03.1 before timeout")
+	})
+}
+
+func assertProcessedEventCounts(t *testing.T, f *assignmentIntegrationFixture, wantJobs, wantEvents int) {
+	t.Helper()
+	var jobs, events int
+	if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM jobs").Scan(&jobs); err != nil {
+		t.Fatalf("count jobs: %v", err)
+	}
+	if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM processed_events").Scan(&events); err != nil {
+		t.Fatalf("count processed events: %v", err)
+	}
+	if jobs != wantJobs || events != wantEvents {
+		t.Fatalf("jobs = %d and processed events = %d, want %d and %d", jobs, events, wantJobs, wantEvents)
 	}
 }
 
@@ -274,6 +406,7 @@ func newAssignmentIntegrationFixture(t *testing.T) *assignmentIntegrationFixture
 		updateAvailability: apptechnician.NewUpdateAvailability(technicianRepository, nil),
 		markUnavailable:    apptechnician.NewMarkUnavailable(technicianRepository),
 		createJob:          appjob.NewCreateJob(jobRepository),
+		createJobFromEvent: appjob.NewCreateJobFromEvent(jobRepository),
 		getJob:             appjob.NewGetJob(jobRepository),
 		assignTechnicians:  appassignment.NewAssignTechnicians(assignmentRepository),
 	}

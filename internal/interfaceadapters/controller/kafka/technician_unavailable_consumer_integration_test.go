@@ -197,7 +197,12 @@ func newIntegrationConsumer(brokers, topic, group string, repository *unavailabl
 	return NewTechnicianUnavailableConsumer(reader, handler, slog.New(slog.NewTextHandler(io.Discard, nil))), nil
 }
 
-func startIntegrationConsumer(t *testing.T, consumer *TechnicianUnavailableConsumer) (<-chan error, func()) {
+type integrationKafkaConsumer interface {
+	Run(context.Context) error
+	Close() error
+}
+
+func startIntegrationConsumer(t *testing.T, consumer integrationKafkaConsumer) (<-chan error, func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
