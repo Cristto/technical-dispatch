@@ -1,0 +1,7 @@
+{
+  "bruno": "1",
+  "version": "1",
+  "name": "UC05 - Assignments",
+  "type": "collection",
+  "schema": "https://unpkg.com/@bruno-schema@latest/dist/schema.json"
+}

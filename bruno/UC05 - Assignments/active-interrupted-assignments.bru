@@ -1,0 +1,19 @@
+meta {
+  name: Active Assignments with Interrupted Reason
+  type: http
+  seq: 8
+}
+
+get {
+  url: http://localhost:8080/assignments?active=true&release_reason=INTERRUPTED
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+assert {
+  res.status: 200
+}

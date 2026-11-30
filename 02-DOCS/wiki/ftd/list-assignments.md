@@ -16,6 +16,7 @@ Add `GET /assignments` with optional AND-combined `active`, `job_id`, `technicia
 - [x] Add the application listing contract and PostgreSQL mapping; evidence: `go build ./...` succeeds.
 - [x] Add HTTP validation, response mapping, and route registration; evidence: `go build ./...` succeeds and `GET /assignments` is registered.
 - [x] Verify the project; evidence: `go build ./...` and `go test ./...` both succeed.
+- [x] Add a Bruno UC05 collection; evidence: collection contains all six documented queries, combined and incompatible filters, and invalid boolean, UUID, and reason requests.
 
 ## Evidence
 - Current branch is `feature/list-assignments` and the working tree was clean before this feature.
@@ -24,6 +25,7 @@ Add `GET /assignments` with optional AND-combined `active`, `job_id`, `technicia
 - `go build ./...` completed successfully.
 - `go test ./...` completed successfully for all packages.
 - `rsc risk` classified the code changes as tier 1; the fresh-context review approved with no confirmed defects.
+- `bruno/UC05 - Assignments` contains requests for the six query forms, filter combinations, and invalid-filter responses.
 
 ## Next
-Wait for follow-up or merge the feature through the project's normal branch workflow.
+Run the UC05 Bruno collection against a local API and inspect the responses.
