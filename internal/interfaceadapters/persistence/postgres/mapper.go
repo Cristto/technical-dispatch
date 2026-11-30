@@ -48,3 +48,11 @@ func nullableTime(t pgtype.Timestamptz) *time.Time {
 	v := t.Time
 	return &v
 }
+
+func nullableText(t pgtype.Text) *string {
+	if !t.Valid {
+		return nil
+	}
+	v := t.String
+	return &v
+}
