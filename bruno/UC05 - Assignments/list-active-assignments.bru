@@ -1,0 +1,19 @@
+meta {
+  name: List Active Assignments
+  type: http
+  seq: 2
+}
+
+get {
+  url: http://localhost:8080/assignments?active=true
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+assert {
+  res.status: 200
+}

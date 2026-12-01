@@ -1,0 +1,19 @@
+meta {
+  name: Reject Invalid Job ID Filter
+  type: http
+  seq: 10
+}
+
+get {
+  url: http://localhost:8080/assignments?job_id=not-a-uuid
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+assert {
+  res.status: 400
+}

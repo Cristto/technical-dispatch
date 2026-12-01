@@ -1,0 +1,19 @@
+meta {
+  name: Reject Invalid Active Filter
+  type: http
+  seq: 9
+}
+
+get {
+  url: http://localhost:8080/assignments?active=maybe
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+assert {
+  res.status: 400
+}

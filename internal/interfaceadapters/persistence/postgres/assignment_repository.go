@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	appassignment "github.com/Cristto/technical-dispatch/internal/application/assignment"
+	assignmentdomain "github.com/Cristto/technical-dispatch/internal/domain/assignment"
 	jobdomain "github.com/Cristto/technical-dispatch/internal/domain/job"
 	db "github.com/Cristto/technical-dispatch/internal/infrastructure/postgres/generated"
 	"github.com/jackc/pgx/v5"
@@ -141,4 +142,41 @@ func (r *AssignmentRepository) AssignTechnicians(ctx context.Context, id string)
 	}
 	finished = true
 	return jobFromRecord(assignedRecord), nil
+}
+
+func (r *AssignmentRepository) List(ctx context.Context, filters appassignment.ListAssignmentsInput) ([]assignmentdomain.Assignment, error) {
+	params := db.ListAssignmentsParams{}
+	if filters.Active != nil {
+		params.Active = pgtype.Bool{Bool: *filters.Active, Valid: true}
+	}
+	if filters.JobID != nil {
+		if err := params.JobID.Scan(*filters.JobID); err != nil {
+			return nil, fmt.Errorf("assignment: parse job ID filter: %w", err)
+		}
+	}
+	if filters.TechnicianID != nil {
+		if err := params.TechnicianID.Scan(*filters.TechnicianID); err != nil {
+			return nil, fmt.Errorf("assignment: parse technician ID filter: %w", err)
+		}
+	}
+	if filters.ReleaseReason != nil {
+		params.ReleaseReason = pgtype.Text{String: *filters.ReleaseReason, Valid: true}
+	}
+
+	records, err := r.queries.ListAssignments(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("assignment: list records: %w", err)
+	}
+	assignments := make([]assignmentdomain.Assignment, 0, len(records))
+	for _, record := range records {
+		assignments = append(assignments, assignmentdomain.Assignment{
+			ID:            record.ID.String(),
+			JobID:         record.JobID.String(),
+			TechnicianID:  record.TechnicianID.String(),
+			AssignedAt:    record.AssignedAt.Time,
+			ReleasedAt:    nullableTime(record.ReleasedAt),
+			ReleaseReason: nullableText(record.ReleaseReason),
+		})
+	}
+	return assignments, nil
 }

@@ -1,0 +1,19 @@
+meta {
+  name: List Assignments by Technician
+  type: http
+  seq: 5
+}
+
+get {
+  url: http://localhost:8080/assignments?technician_id=22222222-2222-4222-8222-222222222222
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+assert {
+  res.status: 200
+}

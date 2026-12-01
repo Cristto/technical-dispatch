@@ -143,7 +143,22 @@ UC04.2 uses this envelope on `KAFKA_JOB_TOPIC`:
 
 `eventId` must be non-empty and no longer than 255 characters. Job fields follow UC02 validation. Create the job and its `(topic, eventId)` processed-event record in one PostgreSQL transaction. On redelivery, return the job already associated with that event and resubmit its ID to the dispatcher before committing the Kafka offset. Other event types are ignored and committed; malformed or permanently invalid events are logged and committed. Temporary processing and commit errors retry the current message with bounded exponential backoff.
 
-## 7. Python simulator (separate from backend use cases)
+## 7. UC05 — Assignment Queries
+
+**Goal:** inspect assignment records, including active reservations and assignment history, through a read-only HTTP endpoint.
+
+| ID | Use case | Behaviour |
+|---|---|---|
+| UC05.1 | List All Assignments | `GET /assignments` returns active and historical assignment records. |
+| UC05.2 | List Active Assignments | `GET /assignments?active=true` returns assignments that have not been released. |
+| UC05.3 | List Historical Assignments | `GET /assignments?active=false` returns released assignments. |
+| UC05.4 | List Assignments by Job | `GET /assignments?job_id=UUID` returns assignments associated with the specified job. |
+| UC05.5 | List Assignments by Technician | `GET /assignments?technician_id=UUID` returns assignments associated with the specified technician. |
+| UC05.6 | List Assignments by Release Reason | `GET /assignments?release_reason=INTERRUPTED` returns released assignments with the specified reason. |
+
+**Rules:** all four query parameters (`active`, `job_id`, `technician_id`, and `release_reason`) are optional and combine with AND. With no filters, return all assignments. Return `200 OK` with `{"assignments":[]}` when there are no matches. Return `400 Bad Request` for an invalid UUID, boolean, or release reason. Order results by `assigned_at DESC, id DESC`. The first version has no pagination and needs no joins. This use case is read-only: it does not change entity state or interact with the dispatcher. Combining `active=true` with `release_reason=INTERRUPTED` returns an empty list.
+
+## 8. Python simulator (separate from backend use cases)
 
 The simulator will be a separate Python application similar to the one used for the banking project. It will:
 
@@ -157,7 +172,7 @@ The simulator will be a separate Python application similar to the one used for 
 8. Restart the backend and verify pending-work recovery.
 9. Compare throughput and latency with different worker counts.
 
-## 8. Implementation sequence
+## 9. Implementation sequence
 
 1. **Project setup:** Go module, folders, PostgreSQL, migrations, pgx/sqlc and basic HTTP server.
 2. **UC01:** technician registration, location, availability and listing.
@@ -167,9 +182,10 @@ The simulator will be a separate Python application similar to the one used for 
 6. **UC03.3:** implement availability-triggered retries and periodic recovery of pending jobs.
 7. **UC03.4:** implement technician reassignment after unexpected breakdowns.
 8. **UC04:** Kafka consumers and event idempotency.
-9. **Simulator and integration tests:** high-concurrency scenarios, recovery and performance measurements.
+9. **UC05:** read-only assignment listing and optional filters.
+10. **Simulator and integration tests:** high-concurrency scenarios, recovery and performance measurements.
 
-## 9. Use-case count
+## 10. Use-case count
 
 | Group | Count |
 |---|---:|
@@ -177,6 +193,7 @@ The simulator will be a separate Python application similar to the one used for 
 | UC02 — Job Management | 5 |
 | UC03 — Concurrent Assignment Engine | 4 |
 | UC04 — Kafka Event Processing | 2 |
-| **Total** | **15** |
+| UC05 — Assignment Queries | 6 |
+| **Total** | **21** |
 
 **Out of scope for this version:** authentication, frontend, geographic service radius, skills/specialisations, job priority, route planning and distributed multi-instance scheduling.

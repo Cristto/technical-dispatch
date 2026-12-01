@@ -1,0 +1,19 @@
+meta {
+  name: Reject Invalid Release Reason Filter
+  type: http
+  seq: 11
+}
+
+get {
+  url: http://localhost:8080/assignments?release_reason=UNKNOWN
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+assert {
+  res.status: 400
+}
