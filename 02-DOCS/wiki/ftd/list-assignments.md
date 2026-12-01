@@ -1,7 +1,9 @@
 ---
 author: Cristo
 branch: feature/list-assignments
-status: in-progress
+status: done
+merged: 2026-12-01
+merged_by: Cristo
 ---
 # List assignments
 
@@ -28,4 +30,4 @@ Add `GET /assignments` with optional AND-combined `active`, `job_id`, `technicia
 - `bruno/UC05 - Assignments` contains requests for the six query forms, filter combinations, and invalid-filter responses.
 
 ## Next
-Run the UC05 Bruno collection against a local API and inspect the responses.
+Fusionado en main el 2026-12-01 (1c7929c).
