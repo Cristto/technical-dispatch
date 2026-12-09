@@ -22,10 +22,15 @@ SELECT id, latitude, longitude, required_technicians, status, created_at, update
 FROM jobs
 WHERE id = $1;
 
--- name: ListJobs :many
+-- name: Listjobs :many
 SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
 FROM jobs
-WHERE ($1::varchar IS NULL OR status = $1::varchar)
+ORDER BY created_at DESC, id ASC;
+
+-- name: ListJobsByStatus :many
+SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+FROM jobs
+WHERE status = $1::varchar
 ORDER BY created_at DESC, id ASC;
 
 -- Return one bounded page of pending jobs. The tuple cursor matches the stable

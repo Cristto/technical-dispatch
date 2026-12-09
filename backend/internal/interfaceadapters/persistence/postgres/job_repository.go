@@ -109,12 +109,13 @@ func (r *JobRepository) Get(ctx context.Context, id string) (domain.Job, error) 
 }
 
 func (r *JobRepository) List(ctx context.Context, statusFilter *string) ([]domain.Job, error) {
-	var filter string
-	if statusFilter != nil {
-		filter = *statusFilter
+	var records []db.Job
+	var err error
+	if statusFilter == nil {
+		records, err = r.queries.Listjobs(ctx)
+	} else {
+		records, err = r.queries.ListJobsByStatus(ctx, *statusFilter)
 	}
-
-	records, err := r.queries.ListJobs(ctx, filter)
 	if err != nil {
 		return nil, err
 	}

@@ -182,15 +182,15 @@ func (q *Queries) GetJobForProcessedEvent(ctx context.Context, arg GetJobForProc
 	return i, err
 }
 
-const listJobs = `-- name: ListJobs :many
+const listJobsByStatus = `-- name: ListJobsByStatus :many
 SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
 FROM jobs
-WHERE ($1::varchar IS NULL OR status = $1::varchar)
+WHERE status = $1::varchar
 ORDER BY created_at DESC, id ASC
 `
 
-func (q *Queries) ListJobs(ctx context.Context, dollar_1 string) ([]Job, error) {
-	rows, err := q.db.Query(ctx, listJobs, dollar_1)
+func (q *Queries) ListJobsByStatus(ctx context.Context, dollar_1 string) ([]Job, error) {
+	rows, err := q.db.Query(ctx, listJobsByStatus, dollar_1)
 	if err != nil {
 		return nil, err
 	}
@@ -248,6 +248,43 @@ func (q *Queries) ListPendingJobsAfterCursor(ctx context.Context, arg ListPendin
 		arg.CursorID,
 		arg.BatchSize,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Job
+	for rows.Next() {
+		var i Job
+		if err := rows.Scan(
+			&i.ID,
+			&i.Latitude,
+			&i.Longitude,
+			&i.RequiredTechnicians,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.StartedAt,
+			&i.CompletedAt,
+			&i.CancelledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listjobs = `-- name: Listjobs :many
+SELECT id, latitude, longitude, required_technicians, status, created_at, updated_at, started_at, completed_at, cancelled_at
+FROM jobs
+ORDER BY created_at DESC, id ASC
+`
+
+func (q *Queries) Listjobs(ctx context.Context) ([]Job, error) {
+	rows, err := q.db.Query(ctx, listjobs)
 	if err != nil {
 		return nil, err
 	}

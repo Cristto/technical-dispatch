@@ -8,3 +8,4 @@
 | Backend architecture | `docs/architecture.md` |
 | Database schema and transactional rules | `docs/database-schema.md` |
 | Use cases and event handling | `docs/use-cases.md` |
+| Job listing queries | `02-DOCS/wiki/ftd/split-job-list-queries.md` |
