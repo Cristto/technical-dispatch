@@ -1,0 +1,511 @@
+[
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech01",
+    "body": {
+      "name": "Técnico 01",
+      "latitude": 40.4168,
+      "longitude": -3.7038
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech02",
+    "body": {
+      "name": "Técnico 02",
+      "latitude": 40.4201,
+      "longitude": -3.7052
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech03",
+    "body": {
+      "name": "Técnico 03",
+      "latitude": 40.4235,
+      "longitude": -3.6981
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech04",
+    "body": {
+      "name": "Técnico 04",
+      "latitude": 40.4302,
+      "longitude": -3.7124
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech05",
+    "body": {
+      "name": "Técnico 05",
+      "latitude": 40.4356,
+      "longitude": -3.6892
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech06",
+    "body": {
+      "name": "Técnico 06",
+      "latitude": 40.4512,
+      "longitude": -3.6925
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech07",
+    "body": {
+      "name": "Técnico 07",
+      "latitude": 40.4623,
+      "longitude": -3.6841
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech08",
+    "body": {
+      "name": "Técnico 08",
+      "latitude": 40.3921,
+      "longitude": -3.7012
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/jobs",
+    "ref": "job01",
+    "body": {
+      "latitude": 40.417,
+      "longitude": -3.704,
+      "required_technicians": 2
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/jobs",
+    "ref": "job02",
+    "body": {
+      "latitude": 40.452,
+      "longitude": -3.692,
+      "required_technicians": 2
+    }
+  },
+  {
+    "method": "GET",
+    "delay_ms": 2000,
+    "endpoint": "/jobs"
+  },
+  {
+    "method": "PATCH",
+    "delay_ms": 3500,
+    "endpoint": "/jobs/{job01}/start",
+    "wait_for": {
+      "endpoint": "/jobs/{job01}",
+      "status": "ASSIGNED",
+      "timeout_ms": 45000
+    }
+  },
+  {
+    "method": "PATCH",
+    "delay_ms": 3500,
+    "endpoint": "/jobs/{job02}/start",
+    "wait_for": {
+      "endpoint": "/jobs/{job02}",
+      "status": "ASSIGNED",
+      "timeout_ms": 45000
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech09",
+    "body": {
+      "name": "Técnico 09",
+      "latitude": 40.3856,
+      "longitude": -3.7123
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech10",
+    "body": {
+      "name": "Técnico 10",
+      "latitude": 40.4251,
+      "longitude": -3.6452
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech11",
+    "body": {
+      "name": "Técnico 11",
+      "latitude": 40.4382,
+      "longitude": -3.6314
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech12",
+    "body": {
+      "name": "Técnico 12",
+      "latitude": 40.4215,
+      "longitude": -3.7512
+    }
+  },
+  {
+    "method": "PUT",
+    "delay_ms": 2500,
+    "endpoint": "/technicians/{tech10}/location",
+    "body": {
+      "latitude": 40.426,
+      "longitude": -3.646
+    }
+  },
+  {
+    "method": "PUT",
+    "delay_ms": 2500,
+    "endpoint": "/technicians/{tech12}/location",
+    "body": {
+      "latitude": 40.419,
+      "longitude": -3.748
+    }
+  },
+  {
+    "method": "PUT",
+    "delay_ms": 2500,
+    "endpoint": "/technicians/{tech05}/availability",
+    "body": {
+      "accepting_jobs": false
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/jobs",
+    "ref": "job03",
+    "body": {
+      "latitude": 40.39,
+      "longitude": -3.702,
+      "required_technicians": 2
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/jobs",
+    "ref": "job04",
+    "body": {
+      "latitude": 40.426,
+      "longitude": -3.645,
+      "required_technicians": 2
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/jobs",
+    "ref": "job05",
+    "body": {
+      "latitude": 40.42,
+      "longitude": -3.75,
+      "required_technicians": 2
+    }
+  },
+  {
+    "method": "GET",
+    "delay_ms": 2000,
+    "endpoint": "/technicians?status=BUSY"
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/jobs",
+    "ref": "job06",
+    "body": {
+      "latitude": 40.435,
+      "longitude": -3.69,
+      "required_technicians": 3
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/jobs",
+    "ref": "job07",
+    "body": {
+      "latitude": 40.46,
+      "longitude": -3.68,
+      "required_technicians": 4
+    }
+  },
+  {
+    "method": "GET",
+    "delay_ms": 5000,
+    "endpoint": "/jobs?status=PENDING"
+  },
+  {
+    "method": "PATCH",
+    "delay_ms": 3500,
+    "endpoint": "/jobs/{job01}/complete",
+    "wait_for": {
+      "endpoint": "/jobs/{job01}",
+      "status": "IN_PROGRESS",
+      "timeout_ms": 45000
+    }
+  },
+  {
+    "method": "PATCH",
+    "delay_ms": 3500,
+    "endpoint": "/jobs/{job02}/complete",
+    "wait_for": {
+      "endpoint": "/jobs/{job02}",
+      "status": "IN_PROGRESS",
+      "timeout_ms": 45000
+    }
+  },
+  {
+    "method": "PUT",
+    "delay_ms": 2500,
+    "endpoint": "/technicians/{tech05}/availability",
+    "body": {
+      "accepting_jobs": true
+    }
+  },
+  {
+    "method": "GET",
+    "delay_ms": 32000,
+    "endpoint": "/jobs"
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/jobs",
+    "ref": "job08",
+    "body": {
+      "latitude": 40.41,
+      "longitude": -3.71,
+      "required_technicians": 20
+    }
+  },
+  {
+    "method": "GET",
+    "delay_ms": 2000,
+    "endpoint": "/jobs?status=PENDING"
+  },
+  {
+    "method": "DELETE",
+    "delay_ms": 2500,
+    "endpoint": "/jobs/{job08}"
+  },
+  {
+    "method": "GET",
+    "delay_ms": 2000,
+    "endpoint": "/jobs?status=CANCELLED"
+  },
+  {
+    "method": "KAFKA",
+    "delay_ms": 4000,
+    "body": {
+      "technician_id": "{tech03}"
+    },
+    "topic": "technician.events"
+  },
+  {
+    "method": "GET",
+    "delay_ms": 5000,
+    "endpoint": "/technicians?status=UNAVAILABLE"
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech13",
+    "body": {
+      "name": "Técnico 13",
+      "latitude": 40.4172,
+      "longitude": -3.7041
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech14",
+    "body": {
+      "name": "Técnico 14",
+      "latitude": 40.4501,
+      "longitude": -3.6901
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech15",
+    "body": {
+      "name": "Técnico 15",
+      "latitude": 40.3901,
+      "longitude": -3.7001
+    }
+  },
+  {
+    "method": "POST",
+    "delay_ms": 2500,
+    "endpoint": "/technicians",
+    "ref": "tech16",
+    "body": {
+      "name": "Técnico 16",
+      "latitude": 40.426,
+      "longitude": -3.645
+    }
+  },
+  {
+    "method": "KAFKA",
+    "delay_ms": 3500,
+    "body": {
+      "id": "demo-event-001",
+      "latitude": 40.418,
+      "longitude": -3.704,
+      "required_technicians": 2
+    },
+    "topic": "job.events"
+  },
+  {
+    "method": "KAFKA",
+    "delay_ms": 3500,
+    "body": {
+      "id": "demo-event-002",
+      "latitude": 40.45,
+      "longitude": -3.69,
+      "required_technicians": 1
+    },
+    "topic": "job.events"
+  },
+  {
+    "method": "KAFKA",
+    "delay_ms": 3500,
+    "body": {
+      "id": "demo-event-003",
+      "latitude": 40.39,
+      "longitude": -3.7,
+      "required_technicians": 2
+    },
+    "topic": "job.events"
+  },
+  {
+    "method": "GET",
+    "delay_ms": 32000,
+    "endpoint": "/jobs"
+  },
+  {
+    "method": "PATCH",
+    "delay_ms": 3500,
+    "endpoint": "/jobs/{job03}/start",
+    "wait_for": {
+      "endpoint": "/jobs/{job03}",
+      "status": "ASSIGNED",
+      "timeout_ms": 45000
+    }
+  },
+  {
+    "method": "PATCH",
+    "delay_ms": 3500,
+    "endpoint": "/jobs/{job03}/complete",
+    "wait_for": {
+      "endpoint": "/jobs/{job03}",
+      "status": "IN_PROGRESS",
+      "timeout_ms": 45000
+    }
+  },
+  {
+    "method": "PATCH",
+    "delay_ms": 3500,
+    "endpoint": "/jobs/{job04}/start",
+    "wait_for": {
+      "endpoint": "/jobs/{job04}",
+      "status": "ASSIGNED",
+      "timeout_ms": 45000
+    }
+  },
+  {
+    "method": "PATCH",
+    "delay_ms": 3500,
+    "endpoint": "/jobs/{job04}/complete",
+    "wait_for": {
+      "endpoint": "/jobs/{job04}",
+      "status": "IN_PROGRESS",
+      "timeout_ms": 45000
+    }
+  },
+  {
+    "method": "PATCH",
+    "delay_ms": 3500,
+    "endpoint": "/jobs/{job05}/start",
+    "wait_for": {
+      "endpoint": "/jobs/{job05}",
+      "status": "ASSIGNED",
+      "timeout_ms": 45000
+    }
+  },
+  {
+    "method": "PATCH",
+    "delay_ms": 3500,
+    "endpoint": "/jobs/{job05}/complete",
+    "wait_for": {
+      "endpoint": "/jobs/{job05}",
+      "status": "IN_PROGRESS",
+      "timeout_ms": 45000
+    }
+  },
+  {
+    "method": "GET",
+    "delay_ms": 32000,
+    "endpoint": "/jobs"
+  },
+  {
+    "method": "GET",
+    "delay_ms": 2000,
+    "endpoint": "/technicians"
+  },
+  {
+    "method": "GET",
+    "delay_ms": 2000,
+    "endpoint": "/jobs?status=PENDING"
+  },
+  {
+    "method": "GET",
+    "delay_ms": 2000,
+    "endpoint": "/jobs?status=COMPLETED"
+  },
+  {
+    "method": "GET",
+    "delay_ms": 2000,
+    "endpoint": "/jobs"
+  }
+]

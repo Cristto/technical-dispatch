@@ -1,0 +1,9 @@
+[project]
+name = "technical-dispatch-simulator"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "confluent-kafka>=2.16.2",
+    "httpx>=0.28.1",
+    "python-dotenv>=1.2.4",
+]
