@@ -6,6 +6,8 @@ Technical Dispatch manages field technicians and service jobs, selecting nearby 
 
 The project explores practical backend engineering challenges: **concurrency, transactional consistency, idempotency, failure recovery and event-driven integration**.
 
+The primary focus of this repository is the Go backend. The React/TypeScript frontend and Python simulator are companion demonstration tools: they make the application's behavior visible and help exercise its HTTP API and Kafka event flows. They are not required components of the backend runtime.
+
 ## Features
 
 - **Technician management:** register technicians, update locations and availability, and filter technician listings.
@@ -57,8 +59,12 @@ flowchart TD
 | SQL | sqlc |
 | Migrations | Dbmate |
 | Messaging | Apache Kafka, kafka-go |
+| Demonstration frontend | React 19, TypeScript, Vite, TanStack Query, Zustand, Leaflet, React Leaflet, Lucide React, Tailwind CSS |
+| Demonstration simulator | Python, confluent-kafka, httpx, python-dotenv |
 | API testing | Bruno |
 | AI-assisted workflow | OpenAI Codex, [rsc-harness](https://github.com/ericrisco/rsc-harness) |
+
+GitHub identifies the additional languages from the tracked source files: the frontend's `.ts`/`.tsx` files are counted as TypeScript, and the simulator's `.py` files as Python. React is a library, not a separate language category.
 
 ## Getting started
 
